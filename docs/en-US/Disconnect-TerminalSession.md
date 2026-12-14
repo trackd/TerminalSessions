@@ -16,13 +16,13 @@ Disconnects a user session from a Windows Terminal Services host without logging
 ### BySessionInfo (Default)
 
 ```
-Disconnect-TerminalSession -SessionInfo <SessionInfo> [-WaitForDisconnect] [-Force] [-WhatIf] [-Confirm] [<CommonParameters>]
+Disconnect-TerminalSession -SessionInfo <SessionInfo> [-WaitForDisconnect] [-Force] [<CommonParameters>]
 ```
 
 ### ByManual
 
 ```
-Disconnect-TerminalSession -ComputerName <String> -SessionId <UInt32> [-WaitForDisconnect] [-Force] [-WhatIf] [-Confirm]
+Disconnect-TerminalSession -ComputerName <String> -SessionId <UInt32> [-WaitForDisconnect] [-Force]
  [<CommonParameters>]
 ```
 
@@ -134,42 +134,6 @@ Default value: None
 Accept pipeline input: False
 Accept wildcard characters: False
 ```
-
-### -WhatIf
-
-Shows which sessions would be disconnected.
-
-```yaml
-Type: SwitchParameter
-Parameter Sets: (All)
-Aliases:
-
-Required: False
-Position: Named
-Default value: None
-Accept pipeline input: False
-Accept wildcard characters: False
-```
-
-### -Confirm
-
-Prompts before disconnecting a session.
-
-```yaml
-Type: SwitchParameter
-Parameter Sets: (All)
-Aliases:
-
-Required: False
-Position: Named
-Default value: None
-Accept pipeline input: False
-Accept wildcard characters: False
-```
-
-### CommonParameters
-
-This cmdlet supports the common parameters: -Debug, -ErrorAction, -ErrorVariable, -InformationAction, -InformationVariable, -OutVariable, -OutBuffer, -PipelineVariable, -Verbose, -WarningAction, and -WarningVariable. For more information, see [about_CommonParameters](http://go.microsoft.com/fwlink/?LinkID=113216).
 
 ## INPUTS
 

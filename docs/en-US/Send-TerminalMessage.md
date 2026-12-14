@@ -17,14 +17,14 @@ Sends a popup message to a Windows Terminal Services session on a specified comp
 
 ```
 Send-TerminalMessage -SessionInfo <SessionInfo> [-Title] <String> [-Body] <String> [-Type <MessageBoxType>]
- [-TimeoutSeconds <Int32>] [-ProgressAction <ActionPreference>] [<CommonParameters>]
+ [-TimeoutSeconds <Int32>] [<CommonParameters>]
 ```
 
 ### ByManual
 
 ```
 Send-TerminalMessage [-ComputerName] <String> [-SessionId] <UInt32> [-Title] <String> [-Body] <String>
- [-Type <MessageBoxType>] [-TimeoutSeconds <Int32>] [-ProgressAction <ActionPreference>] [<CommonParameters>]
+ [-Type <MessageBoxType>] [-TimeoutSeconds <Int32>] [<CommonParameters>]
 ```
 
 ## DESCRIPTION
@@ -175,10 +175,6 @@ Default value: None
 Accept pipeline input: False
 Accept wildcard characters: False
 ```
-
-### CommonParameters
-
-This cmdlet supports the common parameters: -Debug, -ErrorAction, -ErrorVariable, -InformationAction, -InformationVariable, -OutVariable, -OutBuffer, -PipelineVariable, -Verbose, -WarningAction, and -WarningVariable. For more information, see [about_CommonParameters](http://go.microsoft.com/fwlink/?LinkID=113216).
 
 ## INPUTS
 

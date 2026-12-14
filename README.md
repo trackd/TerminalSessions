@@ -1,4 +1,4 @@
-# TerminalSessions
+﻿# TerminalSessions
 
 PowerShell module for managing Windows Terminal Services (Remote Desktop Services) sessions.  
 
@@ -45,9 +45,5 @@ see docs folder for more examples
 ## Building
 
 ```powershell
-pwsh.exe -NoProfile -File .\build.ps1
+.\build.ps1
 ```
-
-GitHub Actions builds on Windows, tests the module on PowerShell 7 and Windows PowerShell 5.1, and retains the module, test reports, and tested .nupkg.
-Run **Release** from the default branch for a minor release or **Release bugfix (+1 build)** for a patch.
-Both publish the validated package to PowerShell Gallery and attach it to the GitHub release. Configure the repository secret `PSGALLERY_API_KEY` before dispatching.

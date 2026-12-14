@@ -61,11 +61,7 @@ public class RemoveTerminalSession : PSCmdlet
       SessionId = SessionId
     };
     string target = $"Session {session.SessionId} for {session.UserName}@{session.ComputerName}";
-    bool explicitConfirmation = MyInvocation.BoundParameters.ContainsKey("Confirm");
-    bool preview = MyInvocation.BoundParameters.TryGetValue("WhatIf", out var whatIf)
-      ? LanguagePrimitives.IsTrue(whatIf)
-      : LanguagePrimitives.IsTrue(GetVariableValue("WhatIfPreference"));
-    if ((Force.IsPresent && !explicitConfirmation && !preview) || ShouldProcess(target, "Log off"))
+    if ((Force.IsPresent && SessionConfirmation.CanSkipDefaultPrompt(this)) || ShouldProcess(target, "Log off"))
       _sessions.Add(session);
   }
 
