@@ -16,8 +16,6 @@ $buildparams = @{
     SkipTests     = $SkipTests.IsPresent
     File          = Join-Path $PSScriptRoot 'TerminalSessions.build.ps1'
     Task          = 'All'
-    Result        = 'Result'
-    Safe          = $true
 }
 & (Join-Path $PSScriptRoot '.github/Initialize-Build.ps1')
 Import-Module -Name InvokeBuild -RequiredVersion 5.14.23

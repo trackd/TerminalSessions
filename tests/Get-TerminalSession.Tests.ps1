@@ -209,6 +209,15 @@ Describe 'Session action confirmation' {
 }
 
 Describe 'Send-TerminalMessage failure results' {
+    It 'rejects response waits outside the supported range' -TestCases @(
+        @{ Timeout = 0 }
+        @{ Timeout = 301 }
+    ) {
+        param($Timeout)
+
+        { Send-TerminalMessage ':' 2147483646 'Test title' 'Test body' -TimeoutSeconds $Timeout -ErrorAction Stop } |
+            Should -Throw -ExceptionType ([System.Management.Automation.ParameterBindingException])
+    }
     It 'binds manual positional arguments and returns a failure for the requested recipient' {
         $result = Send-TerminalMessage ':' 2147483646 'Test title' 'Test body' -ErrorAction Stop
 

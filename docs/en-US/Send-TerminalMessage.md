@@ -34,7 +34,7 @@ You can specify the target session either by computer name and session ID, or by
 The dialog can be customized with a title, body, timeout, and button style.
 By default, the cmdlet submits the message and returns without waiting for the user.
 Specify Type or TimeoutSeconds to wait for a response.
-The cmdlet sends to up to 16 sessions concurrently and emits each result as it completes.
+The cmdlet emits results as they complete, with up to 16 native sends in flight across invocations in the same process. Stopping the pipeline cancels queued sends. Windows finishes any send that has already started.
 
 ## EXAMPLES
 
@@ -128,7 +128,7 @@ Accept wildcard characters: False
 ### -TimeoutSeconds
 
 Timeout for the message (in seconds).
-When waiting for a response, the default is 60 seconds. Specify 0 to wait indefinitely.
+Sets the response wait from 1 to 300 seconds. The default is 60 seconds when a response is requested.
 
 ```yaml
 Type: Int32

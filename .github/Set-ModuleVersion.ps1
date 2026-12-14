@@ -6,10 +6,11 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
-$content = Get-Content -LiteralPath $Path -Raw
+$manifest = (Get-Item -LiteralPath $Path).FullName
+$content = [IO.File]::ReadAllText($manifest)
 $pattern = [regex]::new("(?m)^(\s*ModuleVersion\s*=\s*)'[^']+'")
 if ($pattern.Matches($content).Count -ne 1) {
     throw "Expected one ModuleVersion declaration in $Path."
 }
 $updated = $pattern.Replace($content, { param($match) "$($match.Groups[1].Value)'$Version'" })
-[IO.File]::WriteAllText([IO.Path]::GetFullPath($Path), $updated)
+[IO.File]::WriteAllText($manifest, $updated)

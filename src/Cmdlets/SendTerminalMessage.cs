@@ -22,7 +22,7 @@ public sealed class SendTerminalMessage : PSCmdlet
     public MessageBoxType? Type { get; set; }
 
     [Parameter]
-    [ValidateRange(0, int.MaxValue)]
+    [ValidateRange(1, 300)]
     [Alias("to")]
     public int? TimeoutSeconds { get; set; }
 
@@ -39,7 +39,9 @@ public sealed class SendTerminalMessage : PSCmdlet
 
     private const int MaxConcurrentSends = 16;
     private readonly List<SessionInfo> _sessions = [];
-    private readonly TaskCompletionSource<bool> _stopped = new();
+    // Native WTS calls already in flight have to finish on their own.
+    private static readonly SemaphoreSlim SendSlots = new(MaxConcurrentSends);
+    private readonly CancellationTokenSource _stop = new();
 
     protected override void ProcessRecord()
     {
@@ -58,43 +60,51 @@ public sealed class SendTerminalMessage : PSCmdlet
         MessageBoxType style = Type ?? MessageBoxType.BUTTON_OK;
         int timeout = TimeoutSeconds ?? (wait ? 60 : 0);
 
-        var pending = new List<Task> { _stopped.Task };
+        CancellationToken stopping = _stop.Token;
+        var pending = new List<Task<SendMessageResult>>();
         int next = 0;
         try
         {
-            while (!_stopped.Task.IsCompleted)
+            while (next < _sessions.Count || pending.Count > 0)
             {
-                while (next < _sessions.Count && pending.Count <= MaxConcurrentSends && !_stopped.Task.IsCompleted)
+                stopping.ThrowIfCancellationRequested();
+                while (next < _sessions.Count && pending.Count < MaxConcurrentSends)
                 {
                     SessionInfo session = _sessions[next++];
-                    pending.Add(Task.Run(() => Send(session, title, body, style, timeout, wait)));
+                    pending.Add(Task.Run(async () =>
+                    {
+                        await SendSlots.WaitAsync(stopping).ConfigureAwait(false);
+                        try
+                        {
+                            stopping.ThrowIfCancellationRequested();
+                            return Send(session, title, body, style, timeout, wait, stopping);
+                        }
+                        finally
+                        {
+                            SendSlots.Release();
+                        }
+                    }, stopping));
                 }
 
-                if (pending.Count == 1)
-                    break;
-
-                int completed = Task.WaitAny(pending.ToArray());
-                if (_stopped.Task.IsCompleted)
-                    break;
-
-                var send = (Task<SendMessageResult>)pending[completed];
+                int completed = Task.WaitAny(pending.ToArray(), stopping);
+                var send = pending[completed];
                 pending.RemoveAt(completed);
-                SendMessageResult result = send.GetAwaiter().GetResult();
-                WriteObject(result);
+                stopping.ThrowIfCancellationRequested();
+                WriteObject(send.GetAwaiter().GetResult());
             }
+        }
+        catch (OperationCanceledException) when (stopping.IsCancellationRequested)
+        {
         }
         finally
         {
-            _stopped.TrySetResult(true);
+            _stop.Cancel();
         }
     }
 
-    protected override void StopProcessing()
-    {
-        _stopped.TrySetResult(true);
-    }
+    protected override void StopProcessing() => _stop.Cancel();
 
-    private SendMessageResult Send(SessionInfo session, string title, string body, MessageBoxType style, int timeout, bool wait)
+    private SendMessageResult Send(SessionInfo session, string title, string body, MessageBoxType style, int timeout, bool wait, CancellationToken stopping)
     {
         var result = new SendMessageResult
         {
@@ -108,11 +118,9 @@ public sealed class SendTerminalMessage : PSCmdlet
         try
         {
             server = WtsNative.WTSOpenServerEx(session.ComputerName);
-            if (!_stopped.Task.IsCompleted)
-            {
-                result.Response = WtsNative.SendMessage(server, session.SessionId, title, body, style, timeout, wait);
-                result.Success = true;
-            }
+            stopping.ThrowIfCancellationRequested();
+            result.Response = WtsNative.SendMessage(server, session.SessionId, title, body, style, timeout, wait);
+            result.Success = true;
         }
         catch (Win32Exception error)
         {

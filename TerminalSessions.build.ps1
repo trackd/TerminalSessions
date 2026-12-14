@@ -88,16 +88,14 @@ task ModuleFiles {
 }
 
 task GenerateHelp -if (-not $SkipHelp) {
-    if (-not (Test-Path $folders.DocsPath)) {
-        Write-Warning "Documentation path not found at: $($folders.DocsPath)"
-        return
+    if (-not (Test-Path -LiteralPath $folders.DocsPath)) {
+        throw "Documentation path not found at: $($folders.DocsPath)"
     }
     Import-Module -Name Microsoft.PowerShell.PlatyPS -RequiredVersion 1.0.1 -ErrorAction Stop
 
     $modulePath = Join-Path $folders.OutputPath 'TerminalSessions.psd1'
     if (-not (Test-Path $modulePath)) {
-        Write-Warning "Module manifest not found at: $modulePath. Skipping help generation."
-        return
+        throw "Module manifest not found at: $modulePath"
     }
 
     Import-Module $modulePath -Force
@@ -109,16 +107,18 @@ task GenerateHelp -if (-not $SkipHelp) {
         Where-Object { $_.Name -ne 'TerminalSessions.md' } |
         Import-MarkdownCommandHelp
 
-    if ($allCommandHelp.Count -gt 0) {
-        $tempOutputPath = Join-Path $helpOutputPath 'temp'
-        Export-MamlCommandHelp -CommandHelp $allCommandHelp -OutputFolder $tempOutputPath -Force | Out-Null
-
-        $generatedFile = Get-ChildItem -Path $tempOutputPath -Filter '*.xml' -Recurse -File | Select-Object -First 1
-        if ($generatedFile) {
-            Move-Item -Path $generatedFile.FullName -Destination $helpOutputPath -Force
-        }
-        Remove-Item -Path $tempOutputPath -Recurse -Force -ErrorAction SilentlyContinue
+    if ($allCommandHelp.Count -eq 0) {
+        throw 'No authored cmdlet help was found.'
     }
+
+    $tempOutputPath = Join-Path $folders.ProjectRoot 'artifacts' 'help'
+    Export-MamlCommandHelp -CommandHelp $allCommandHelp -OutputFolder $tempOutputPath -Force -ErrorAction Stop | Out-Null
+    $generatedFile = Get-ChildItem -LiteralPath $tempOutputPath -Filter 'TerminalSessions.dll-Help.xml' -Recurse -File |
+        Select-Object -First 1
+    if (-not $generatedFile) {
+        throw 'The help generator did not produce TerminalSessions.dll-Help.xml.'
+    }
+    Move-Item -LiteralPath $generatedFile.FullName -Destination $helpOutputPath -Force
 }
 
 task Test -if (-not $SkipTests) {
@@ -126,6 +126,10 @@ task Test -if (-not $SkipTests) {
 }
 
 task Package {
+    $helpFile = Join-Path $folders.OutputPath 'en-US' 'TerminalSessions.dll-Help.xml'
+    if (-not (Test-Path -LiteralPath $helpFile -PathType Leaf)) {
+        throw 'Build TerminalSessions with generated help before packaging it.'
+    }
     Import-Module -Name Microsoft.PowerShell.PSResourceGet -RequiredVersion 1.3.1 -ErrorAction Stop
     $packagePath = Join-Path $PSScriptRoot 'artifacts' 'package'
     $null = New-Item -Path $packagePath -ItemType Directory -Force

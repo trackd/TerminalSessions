@@ -71,7 +71,7 @@ Accept wildcard characters: False
 
 ### -Force
 
-Skips the default confirmation prompt. An explicit Confirm request still prompts. WhatIf still previews the operation.
+Skips confirmation. A WhatIf preview still takes precedence.
 
 ```yaml
 Type: SwitchParameter
