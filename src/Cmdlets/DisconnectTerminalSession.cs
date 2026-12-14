@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Management.Automation;
 
 namespace TerminalSessions.Cmdlets;
@@ -49,64 +49,57 @@ public class DisconnectTerminalSession : PSCmdlet
 
   protected override void ProcessRecord()
   {
-    if (ParameterSetName == "BySessionInfo" && SessionInfo is not null)
+    SessionInfo session = SessionInfo ?? new SessionInfo
     {
-      _sessions.Add(SessionInfo);
-    }
-    else if (ParameterSetName == "ByManual" && ComputerName is not null)
-    {
-      _sessions.Add(new SessionInfo
-      {
-        ComputerName = ComputerName,
-        SessionId = SessionId
-      });
-    }
+      ComputerName = ComputerName,
+      SessionId = SessionId
+    };
+    string target = $"Session {session.SessionId} for {session.UserName}@{session.ComputerName}";
+    bool explicitConfirmation = MyInvocation.BoundParameters.ContainsKey("Confirm");
+    bool preview = MyInvocation.BoundParameters.TryGetValue("WhatIf", out var whatIf)
+      ? LanguagePrimitives.IsTrue(whatIf)
+      : LanguagePrimitives.IsTrue(GetVariableValue("WhatIfPreference"));
+    if ((Force.IsPresent && !explicitConfirmation && !preview) || ShouldProcess(target, "Disconnect"))
+      _sessions.Add(session);
   }
 
   protected override void EndProcessing()
   {
-    foreach (var group in _sessions.GroupBy(s => s.ComputerName))
+    bool wait = !MyInvocation.BoundParameters.ContainsKey(nameof(WaitForDisconnect)) || WaitForDisconnect.IsPresent;
+    foreach (var group in _sessions.GroupBy(session => session.ComputerName, StringComparer.OrdinalIgnoreCase))
     {
-      IntPtr serverInfo = IntPtr.Zero;
+      IntPtr server;
       try
       {
-        serverInfo = WtsNative.WTSOpenServerEx(group.Key);
+        server = WtsNative.WTSOpenServerEx(group.Key);
+      }
+      catch (System.ComponentModel.Win32Exception error)
+      {
+        WriteError(new ErrorRecord(error, "TerminalSessionsServer", ErrorCategory.OpenError, group.Key));
+        continue;
+      }
+
+      try
+      {
         foreach (var session in group)
         {
-          var target = $"Disconnect Session {session.SessionId} for {session.UserName}@{session.ComputerName} State: {session.State}";
-          if (ShouldProcess(target) || Force.IsPresent)
+          bool result;
+          try
           {
-            try
-            {
-              bool result = WtsNative.WTSDisconnectSession(serverInfo, session.SessionId, WaitForDisconnect.IsPresent);
-              WriteVerbose($"Disconnected session {session.SessionId} on {session.ComputerName}: {result}");
-              WriteObject(result);
-            }
-            catch (Exception ex)
-            {
-              WriteError(new ErrorRecord(
-                ex,
-                "DisconnectTerminalSession",
-                ErrorCategory.InvalidOperation,
-                session));
-            }
+            result = WtsNative.WTSDisconnectSession(server, session.SessionId, wait);
           }
+          catch (System.ComponentModel.Win32Exception error)
+          {
+            WriteError(new ErrorRecord(error, "DisconnectTerminalSession", ErrorCategory.InvalidOperation, session));
+            continue;
+          }
+
+          WriteObject(result);
         }
-      }
-      catch (Exception ex)
-      {
-        WriteError(new ErrorRecord(
-          ex,
-          "TerminalSessionsServer",
-          ErrorCategory.OpenError,
-          group.Key));
       }
       finally
       {
-        if (serverInfo != IntPtr.Zero)
-        {
-          WtsNative.WTSCloseServer(serverInfo);
-        }
+        WtsNative.WTSCloseServer(server);
       }
     }
   }

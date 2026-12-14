@@ -16,13 +16,13 @@ Disconnects a user session from a Windows Terminal Services host without logging
 ### BySessionInfo (Default)
 
 ```
-Disconnect-TerminalSession -SessionInfo <SessionInfo> [-ProgressAction <ActionPreference>] [<CommonParameters>]
+Disconnect-TerminalSession -SessionInfo <SessionInfo> [-WaitForDisconnect] [-Force] [-WhatIf] [-Confirm] [<CommonParameters>]
 ```
 
 ### ByManual
 
 ```
-Disconnect-TerminalSession -ComputerName <String> -SessionId <UInt32> [-ProgressAction <ActionPreference>]
+Disconnect-TerminalSession -ComputerName <String> -SessionId <UInt32> [-WaitForDisconnect] [-Force] [-WhatIf] [-Confirm]
  [<CommonParameters>]
 ```
 
@@ -69,6 +69,22 @@ Accept pipeline input: True (ByPropertyName)
 Accept wildcard characters: False
 ```
 
+### -Force
+
+Skips the default confirmation prompt. An explicit Confirm request still prompts. WhatIf still previews the operation.
+
+```yaml
+Type: SwitchParameter
+Parameter Sets: (All)
+Aliases:
+
+Required: False
+Position: Named
+Default value: None
+Accept pipeline input: False
+Accept wildcard characters: False
+```
+
 ### -SessionId
 
 SessionId to disconnect.
@@ -103,6 +119,54 @@ Accept pipeline input: True (ByValue)
 Accept wildcard characters: False
 ```
 
+### -WaitForDisconnect
+
+The cmdlet waits for the disconnect by default. Use -WaitForDisconnect:$false to return after requesting it.
+
+```yaml
+Type: SwitchParameter
+Parameter Sets: (All)
+Aliases:
+
+Required: False
+Position: Named
+Default value: None
+Accept pipeline input: False
+Accept wildcard characters: False
+```
+
+### -WhatIf
+
+Shows which sessions would be disconnected.
+
+```yaml
+Type: SwitchParameter
+Parameter Sets: (All)
+Aliases:
+
+Required: False
+Position: Named
+Default value: None
+Accept pipeline input: False
+Accept wildcard characters: False
+```
+
+### -Confirm
+
+Prompts before disconnecting a session.
+
+```yaml
+Type: SwitchParameter
+Parameter Sets: (All)
+Aliases:
+
+Required: False
+Position: Named
+Default value: None
+Accept pipeline input: False
+Accept wildcard characters: False
+```
+
 ### CommonParameters
 
 This cmdlet supports the common parameters: -Debug, -ErrorAction, -ErrorVariable, -InformationAction, -InformationVariable, -OutVariable, -OutBuffer, -PipelineVariable, -Verbose, -WarningAction, and -WarningVariable. For more information, see [about_CommonParameters](http://go.microsoft.com/fwlink/?LinkID=113216).
@@ -117,7 +181,7 @@ This cmdlet supports the common parameters: -Debug, -ErrorAction, -ErrorVariable
 
 ## OUTPUTS
 
-### System.Object
+### System.Boolean
 
 ## NOTES
 

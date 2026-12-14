@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Net;
 using System.Net.Sockets;
 
@@ -85,9 +85,29 @@ public class SendMessageResult
   public bool Success { get; set; }
   public MessageBoxResult? Response { get; set; }
   public string? Error { get; set; }
+  public int? NativeErrorCode { get; set; }
   public override string ToString()
   {
     string resp = Response.HasValue ? Response.Value.ToString() : (Success ? "OK" : "Failed");
     return $"{ComputerName}#{SessionId} {UserName}@{DomainName} => {resp}";
   }
+}
+
+/// <summary>Identifies a session and the result returned by the logoff API.</summary>
+public sealed class RemoveSessionResult
+{
+  internal RemoveSessionResult(SessionInfo session, bool success)
+  {
+    ComputerName = session.ComputerName;
+    SessionId = session.SessionId;
+    UserName = session.UserName;
+    DomainName = session.DomainName;
+    Success = success;
+  }
+
+  public string ComputerName { get; }
+  public uint SessionId { get; }
+  public string UserName { get; }
+  public string DomainName { get; }
+  public bool Success { get; }
 }

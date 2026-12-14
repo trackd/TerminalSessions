@@ -19,8 +19,13 @@ $script:folders = @{
 }
 
 task Clean {
-    if (Test-Path $folders.OutputPath) {
-        Remove-Item -Path $folders.OutputPath -Recurse -Force
+    if (Test-Path -LiteralPath $folders.OutputPath) {
+        $resolvedOutput = Get-Item -LiteralPath $folders.OutputPath -Force
+        if (($resolvedOutput.Attributes -band [IO.FileAttributes]::ReparsePoint) -or
+            $resolvedOutput.FullName -ine [IO.Path]::Combine($PSScriptRoot, 'output')) {
+            throw "Refusing to clean unexpected output path '$($resolvedOutput.FullName)'."
+        }
+        Remove-Item -LiteralPath $folders.OutputPath -Recurse -Force
     }
     New-Item -Path $folders.OutputPath -ItemType Directory -Force | Out-Null
 }
@@ -32,7 +37,8 @@ task Build {
     }
     Push-Location $folders.SourcePath
     try {
-        $buildOutput = dotnet build $folders.CsprojPath --configuration $Configuration --nologo --verbosity minimal 2>&1
+        $moduleManifest = Import-PowerShellDataFile -LiteralPath (Join-Path $folders.ModuleSourcePath 'TerminalSessions.psd1')
+        $buildOutput = dotnet build $folders.CsprojPath --configuration $Configuration --nologo --verbosity minimal "-p:Version=$($moduleManifest.ModuleVersion)" 2>&1
         if ($LASTEXITCODE -ne 0) {
             throw "Build failed:`n$buildOutput"
         }
@@ -86,12 +92,7 @@ task GenerateHelp -if (-not $SkipHelp) {
         Write-Warning "Documentation path not found at: $($folders.DocsPath)"
         return
     }
-    if (-not (Get-Module -ListAvailable -Name Microsoft.PowerShell.PlatyPS)) {
-        Write-Host '    Installing Microsoft.PowerShell.PlatyPS...' -ForegroundColor Yellow
-        Install-Module -Name Microsoft.PowerShell.PlatyPS -Scope CurrentUser -Force -AllowClobber
-    }
-
-    Import-Module Microsoft.PowerShell.PlatyPS -ErrorAction Stop
+    Import-Module -Name Microsoft.PowerShell.PlatyPS -RequiredVersion 1.0.1 -ErrorAction Stop
 
     $modulePath = Join-Path $folders.OutputPath 'TerminalSessions.psd1'
     if (-not (Test-Path $modulePath)) {
@@ -121,16 +122,14 @@ task GenerateHelp -if (-not $SkipHelp) {
 }
 
 task Test -if (-not $SkipTests) {
-    if (-not (Test-Path $folders.TestPath)) {
-        Write-Warning "Test directory not found at: $($folders.TestPath)"
-        return
-    }
-    $pesterConfig = New-PesterConfiguration
-    # $pesterConfig.Output.Verbosity = 'Detailed'
-    $pesterConfig.Run.Path = $folders.TestPath
-    $pesterConfig.Run.Throw = $true
-    $pesterConfig.Debug.WriteDebugMessages = $false
-    Invoke-Pester -Configuration $pesterConfig
+    & (Join-Path $folders.TestPath 'Invoke-Tests.ps1')
+}
+
+task Package {
+    Import-Module -Name Microsoft.PowerShell.PSResourceGet -RequiredVersion 1.3.1 -ErrorAction Stop
+    $packagePath = Join-Path $PSScriptRoot 'artifacts' 'package'
+    $null = New-Item -Path $packagePath -ItemType Directory -Force
+    Compress-PSResource -Path $folders.OutputPath -DestinationPath $packagePath -ErrorAction Stop
 }
 
 task All -Jobs Clean, Build, CopyArtifacts, ModuleFiles, GenerateHelp, Test

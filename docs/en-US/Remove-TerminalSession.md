@@ -16,14 +16,14 @@ Removes (logs off) a session from a Windows host.
 ### BySessionInfo (Default)
 
 ```
-Remove-TerminalSession -SessionInfo <SessionInfo> [-WaitForLogoff] [-ProgressAction <ActionPreference>]
+Remove-TerminalSession -SessionInfo <SessionInfo> [-WaitForLogoff] [-Force] [-PassThru] [-ProgressAction <ActionPreference>]
  [-WhatIf] [-Confirm] [<CommonParameters>]
 ```
 
 ### ByManual
 
 ```
-Remove-TerminalSession -ComputerName <String> -SessionId <UInt32> [-WaitForLogoff]
+Remove-TerminalSession -ComputerName <String> -SessionId <UInt32> [-WaitForLogoff] [-Force] [-PassThru]
  [-ProgressAction <ActionPreference>] [-WhatIf] [-Confirm] [<CommonParameters>]
 ```
 
@@ -102,6 +102,38 @@ Prompts you for confirmation before running the cmdlet.
 Type: SwitchParameter
 Parameter Sets: (All)
 Aliases: cf
+
+Required: False
+Position: Named
+Default value: None
+Accept pipeline input: False
+Accept wildcard characters: False
+```
+
+### -PassThru
+
+Returns a result with the computer, session ID, user, domain, and success flag.
+
+```yaml
+Type: SwitchParameter
+Parameter Sets: (All)
+Aliases:
+
+Required: False
+Position: Named
+Default value: None
+Accept pipeline input: False
+Accept wildcard characters: False
+```
+
+### -Force
+
+Skips the default confirmation prompt. An explicit Confirm request still prompts. WhatIf still previews the operation.
+
+```yaml
+Type: SwitchParameter
+Parameter Sets: (All)
+Aliases:
 
 Required: False
 Position: Named
@@ -194,7 +226,9 @@ This cmdlet supports the common parameters: -Debug, -ErrorAction, -ErrorVariable
 
 ## OUTPUTS
 
-### System.Object
+### System.Boolean
+
+### TerminalSessions.RemoveSessionResult
 
 ## NOTES
 

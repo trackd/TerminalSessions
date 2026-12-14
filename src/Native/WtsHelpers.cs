@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Net;
 using System.Net.Sockets;
 
@@ -27,18 +27,13 @@ internal static class WtsHelpers
     {
       if (addressFamily == AddressFamily.InterNetwork)
       {
-        if (clientAddress.Length < 4)
-        {
-          return null;
-        }
-
-        byte[] ipBytes = new byte[4];
-        for (int i = 0; i < 4; i++)
-        {
-          ipBytes[i] = (byte)(clientAddress[i] & 0xFF);
-        }
-
-        return new IPAddress(ipBytes);
+        // WTSCLIENTW stores IPv4 addresses as NUL-terminated UTF-16 text.
+        char[] address = Array.ConvertAll(clientAddress, value => (char)value);
+        int terminator = Array.IndexOf(address, '\0');
+        string text = new(address, 0, terminator < 0 ? address.Length : terminator);
+        return IPAddress.TryParse(text, out var ipv4) && ipv4.AddressFamily == AddressFamily.InterNetwork
+          ? ipv4
+          : null;
       }
       else if (addressFamily == AddressFamily.InterNetworkV6)
       {

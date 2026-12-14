@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Management.Automation;
 
 namespace TerminalSessions.Cmdlets;
@@ -14,7 +14,7 @@ namespace TerminalSessions.Cmdlets;
   DefaultParameterSetName = "BySessionInfo"
 )]
 [Alias("Remove-WTSSession", "rts")]
-[OutputType(typeof(bool))]
+[OutputType(typeof(bool), typeof(RemoveSessionResult))]
 public class RemoveTerminalSession : PSCmdlet
 {
   /// <summary>
@@ -33,7 +33,7 @@ public class RemoveTerminalSession : PSCmdlet
       ParameterSetName = "ByManual"
   )]
   [ValidateNotNullOrEmpty]
-  public string? ComputerName { get; set; }
+  public string ComputerName { get; set; } = null!;
 
   [Parameter(
       ValueFromPipelineByPropertyName = true,
@@ -48,67 +48,64 @@ public class RemoveTerminalSession : PSCmdlet
 
   [Parameter]
   public SwitchParameter Force { get; set; }
+  [Parameter]
+  public SwitchParameter PassThru { get; set; }
+
   private readonly List<SessionInfo> _sessions = [];
 
   protected override void ProcessRecord()
   {
-    if (ParameterSetName == "BySessionInfo" && SessionInfo is not null)
+    SessionInfo session = SessionInfo ?? new SessionInfo
     {
-      _sessions.Add(SessionInfo);
-    }
-    else if (ParameterSetName == "ByManual" && ComputerName is not null)
-    {
-      _sessions.Add(new SessionInfo {
-        ComputerName = ComputerName,
-        SessionId = SessionId
-      });
-    }
+      ComputerName = ComputerName,
+      SessionId = SessionId
+    };
+    string target = $"Session {session.SessionId} for {session.UserName}@{session.ComputerName}";
+    bool explicitConfirmation = MyInvocation.BoundParameters.ContainsKey("Confirm");
+    bool preview = MyInvocation.BoundParameters.TryGetValue("WhatIf", out var whatIf)
+      ? LanguagePrimitives.IsTrue(whatIf)
+      : LanguagePrimitives.IsTrue(GetVariableValue("WhatIfPreference"));
+    if ((Force.IsPresent && !explicitConfirmation && !preview) || ShouldProcess(target, "Log off"))
+      _sessions.Add(session);
   }
 
   protected override void EndProcessing()
   {
-    foreach (var group in _sessions.GroupBy(s => s.ComputerName))
+    bool wait = WaitForLogoff.IsPresent;
+    foreach (var group in _sessions.GroupBy(session => session.ComputerName, StringComparer.OrdinalIgnoreCase))
     {
-      IntPtr serverInfo = IntPtr.Zero;
+      IntPtr server;
       try
       {
-        serverInfo = WtsNative.WTSOpenServerEx(group.Key);
+        server = WtsNative.WTSOpenServerEx(group.Key);
+      }
+      catch (System.ComponentModel.Win32Exception error)
+      {
+        WriteError(new ErrorRecord(error, "TerminalSessionsServer", ErrorCategory.OpenError, group.Key));
+        continue;
+      }
+
+      try
+      {
         foreach (var session in group)
         {
-          var target = $"Logoff Session {session.SessionId} for {session.UserName}@{session.ComputerName} State: {session.State}";
-          if (ShouldProcess(target) || Force.IsPresent)
+          bool result;
+          try
           {
-            try
-            {
-              bool result = WtsNative.WTSLogoffSession(serverInfo, session.SessionId, WaitForLogoff.IsPresent);
-              WriteVerbose($"Removed session {session.SessionId} on {session.ComputerName}: {result}");
-              WriteObject(result);
-            }
-            catch (Exception ex)
-            {
-              WriteError(new ErrorRecord(
-                ex,
-                "RemoveTerminalSession",
-                ErrorCategory.InvalidOperation,
-                session));
-            }
+            result = WtsNative.WTSLogoffSession(server, session.SessionId, wait);
           }
+          catch (System.ComponentModel.Win32Exception error)
+          {
+            WriteError(new ErrorRecord(error, "RemoveTerminalSession", ErrorCategory.InvalidOperation, session));
+            continue;
+          }
+
+          WriteObject(PassThru.IsPresent ? (object)new RemoveSessionResult(session, result) : result);
         }
-      }
-      catch (Exception ex)
-      {
-        WriteError(new ErrorRecord(
-          ex,
-          "TerminalSessionsServer",
-          ErrorCategory.OpenError,
-          group.Key));
       }
       finally
       {
-        if (serverInfo != IntPtr.Zero)
-        {
-          WtsNative.WTSCloseServer(serverInfo);
-        }
+        WtsNative.WTSCloseServer(server);
       }
     }
   }

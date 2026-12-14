@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.ComponentModel;
 using System.Net.Sockets;
@@ -265,6 +265,9 @@ public static class WtsNative
         throw new Win32Exception(Marshal.GetLastWin32Error());
       }
 
+      if (buffer == IntPtr.Zero || bytesReturned < Marshal.SizeOf<WtsStructures.WTSCLIENT>())
+        throw new InvalidOperationException("WTS returned an incomplete WTSCLIENT buffer.");
+
       WtsStructures.WTSCLIENT rawClient = Marshal.PtrToStructure<WtsStructures.WTSCLIENT>(buffer);
 
       return new ClientInfo {
@@ -315,6 +318,9 @@ public static class WtsNative
         throw new Win32Exception(Marshal.GetLastWin32Error());
       }
 
+      if (buffer == IntPtr.Zero || bytesReturned < Marshal.SizeOf<WtsStructures.WTSINFOW>())
+        throw new InvalidOperationException("WTS returned an incomplete WTSINFOW buffer.");
+
       WtsStructures.WTSINFOW rawInfo = Marshal.PtrToStructure<WtsStructures.WTSINFOW>(buffer);
 
       return new WTSInfo {
@@ -361,7 +367,12 @@ public static class WtsNative
       {
         return null;
       }
-      return Marshal.PtrToStringUni(buffer);
+      if (buffer == IntPtr.Zero || bytesReturned < sizeof(char) || bytesReturned % sizeof(char) != 0)
+        return null;
+
+      string? value = Marshal.PtrToStringUni(buffer, checked((int)(bytesReturned / sizeof(char))));
+      int terminator = value?.IndexOf('\0') ?? -1;
+      return terminator < 0 ? value : value!.Substring(0, terminator);
     }
     finally
     {
@@ -400,7 +411,9 @@ public static class WtsNative
   }
   public static bool WTSDisconnectSession(IntPtr hServer, uint SessionId, bool bWait)
   {
-    return WtsInterop.WTSDisconnectSession(hServer, SessionId, bWait);
+    if (!WtsInterop.WTSDisconnectSession(hServer, SessionId, bWait))
+      throw new Win32Exception(Marshal.GetLastWin32Error());
+    return true;
   }
   /// <summary>
   /// Shows a message box to a session and returns the user's response.
@@ -422,30 +435,61 @@ public static class WtsNative
     int timeout = 0,
     bool wait = true)
   {
+    messageTitle ??= string.Empty;
+    messageBody ??= string.Empty;
+    bool success = WtsInterop.WTSSendMessage(
+      hServer,
+      sessionId,
+      messageTitle,
+      Encoding.Unicode.GetByteCount(messageTitle),
+      messageBody,
+      Encoding.Unicode.GetByteCount(messageBody),
+      type,
+      timeout,
+      out MessageBoxResult response,
+      wait);
+    if (!success)
+      throw new Win32Exception(Marshal.GetLastWin32Error());
+    return response;
+  }
+
+  /// <summary>Submits a message without waiting for a response.</summary>
+  public static (bool, int) SendMessage(string serverName, uint sessionId, string messageTitle, string messageBody)
+  {
+    IntPtr server = WTSOpenServerEx(serverName);
     try
     {
-      string safeTitle = messageTitle ?? string.Empty;
-      string safeBody = messageBody ?? string.Empty;
-      int titleBytes = Encoding.Unicode.GetByteCount(safeTitle);
-      int bodyBytes = Encoding.Unicode.GetByteCount(safeBody);
-      bool success = WtsInterop.WTSSendMessage(
-        hServer,
-        sessionId,
-        safeTitle,
-        titleBytes,
-        safeBody,
-        bodyBytes,
-        type,
-        timeout,
-        out MessageBoxResult response,
-        wait);
-      if (!success)
-        return MessageBoxResult.Failed;
-      return response;
+      var response = SendMessage(server, sessionId, messageTitle, messageBody, MessageBoxType.BUTTON_OK, wait: false);
+      return (true, (int)response);
     }
-    catch
+    finally
+    {
+      WTSCloseServer(server);
+    }
+  }
+
+  /// <summary>Sends a message and optionally waits for a response.</summary>
+  public static MessageBoxResult SendMessage(
+    string serverName,
+    uint sessionId,
+    string messageTitle,
+    string messageBody,
+    MessageBoxType type,
+    int timeout = 0,
+    bool wait = true)
+  {
+    IntPtr server = WTSOpenServerEx(serverName);
+    try
+    {
+      return SendMessage(server, sessionId, messageTitle, messageBody, type, timeout, wait);
+    }
+    catch (Win32Exception)
     {
       return MessageBoxResult.Failed;
+    }
+    finally
+    {
+      WTSCloseServer(server);
     }
   }
   #endregion

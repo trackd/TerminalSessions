@@ -13,17 +13,17 @@ Enumerates sessions on Windows Terminal Services hosts.
 
 ## SYNTAX
 
-### SessionInfo (Default)
+### ByComputerName (Default)
 
 ```
-Get-TerminalSession [[-ComputerName] <String[]>] [-OnlineOnly] [-ProgressAction <ActionPreference>]
- [<CommonParameters>]
+Get-TerminalSession [[-ComputerName] <String[]>] [-Detailed] [-OnlineOnly] [-State <WtsConnectState>]
+ [-Credential <PSCredential>] [<CommonParameters>]
 ```
 
-### SessionInfoExtra
+### BySession
 
 ```
-Get-TerminalSession [[-ComputerName] <String[]>] [-Detailed] [-OnlineOnly] [-ProgressAction <ActionPreference>]
+Get-TerminalSession -Session <PSSession> [-Detailed] [-OnlineOnly] [-State <WtsConnectState>]
  [<CommonParameters>]
 ```
 
@@ -31,6 +31,12 @@ Get-TerminalSession [[-ComputerName] <String[]>] [-Detailed] [-OnlineOnly] [-Pro
 
 The Get-TerminalSession cmdlet retrieves all active and disconnected sessions on one or more Windows Terminal Services hosts.
 It uses the WTSEnumerateSessionsExW API to query session information including session ID, state, user name, domain, and client information.
+
+Credential opens a temporary PowerShell connection and runs a local WTS query on the target.
+Session runs the same query through an existing PSSession, which remains open for later calls.
+The remote PowerShell endpoint must support remoting and allow FullLanguage. The query loads the local TerminalSessions binary into the remote PowerShell process as needed, without installing a module or copying a DLL to disk.
+The account needs access to the PowerShell endpoint and permission to enumerate WTS sessions.
+The remote identity applies to the query. A later cmdlet in the pipeline runs under its own security context.
 
 ## EXAMPLES
 
@@ -69,28 +75,69 @@ This command retrieves sessions from multiple computers passed through the pipel
 ### Example 5: Filter disconnected sessions
 
 ```powershell
-PS C:\> Get-TerminalSession | Where-Object State -eq Disconnected
+PS C:\> Get-TerminalSession -State Disconnected
 ```
 
 This command retrieves all disconnected sessions on the local computer.
+
+### Example 6: Query a remote host with alternate credentials
+
+```powershell
+PS C:\> $credential = Get-Credential
+PS C:\> Get-TerminalSession -ComputerName Server01 -Credential $credential -Detailed
+```
+
+This runs the query on Server01 through PowerShell remoting and returns detailed session objects.
+
+### Example 7: Run two queries through the same PSSession
+
+```powershell
+$credential = Get-Credential
+$session = New-PSSession -ComputerName Server01 -Credential $credential -ErrorAction Stop
+try {
+    Get-TerminalSession -Session $session -Detailed
+    Get-TerminalSession -Session $session -State Active
+}
+finally {
+    Remove-PSSession -Session $session
+}
+```
+
+Both queries reuse the connection to Server01 and the query code loaded into that session. The caller closes the session after the final query.
 
 ## PARAMETERS
 
 ### -ComputerName
 
 Specifies one or more computer names to query for sessions.
-If not specified or set to an empty array, the cmdlet queries the local computer.
+If omitted, the cmdlet queries the local computer.
 You can specify multiple computer names separated by commas or pass them through the pipeline.
 
 ```yaml
 Type: String[]
-Parameter Sets: (All)
+Parameter Sets: ByComputerName
 Aliases:
 
 Required: False
 Position: 0
 Default value: None
 Accept pipeline input: True (ByPropertyName, ByValue)
+Accept wildcard characters: False
+```
+
+### -Credential
+
+Specifies the credential for the remote PowerShell connection. Use Get-Credential to create it.
+
+```yaml
+Type: PSCredential
+Parameter Sets: ByComputerName
+Aliases:
+
+Required: False
+Position: Named
+Default value: None
+Accept pipeline input: False
 Accept wildcard characters: False
 ```
 
@@ -101,7 +148,7 @@ This provides more comprehensive information about each session but may take sli
 
 ```yaml
 Type: SwitchParameter
-Parameter Sets: SessionInfoExtra
+Parameter Sets: (All)
 Aliases: Details
 
 Required: False
@@ -113,10 +160,42 @@ Accept wildcard characters: False
 
 ### -OnlineOnly
 
-filters out disconnected sessions
+Excludes disconnected sessions. When combined with State, both filters apply.
 
 ```yaml
 Type: SwitchParameter
+Parameter Sets: (All)
+Aliases:
+
+Required: False
+Position: Named
+Default value: None
+Accept pipeline input: False
+Accept wildcard characters: False
+```
+
+### -Session
+
+Uses an open PSSession created with New-PSSession. The caller owns the session and can reuse it for later queries.
+
+```yaml
+Type: PSSession
+Parameter Sets: BySession
+Aliases:
+
+Required: True
+Position: Named
+Default value: None
+Accept pipeline input: False
+Accept wildcard characters: False
+```
+
+### -State
+
+Returns sessions in the specified connection state.
+
+```yaml
+Type: WtsConnectState
 Parameter Sets: (All)
 Aliases:
 

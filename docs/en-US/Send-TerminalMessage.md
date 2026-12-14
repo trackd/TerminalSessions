@@ -13,14 +13,7 @@ Sends a popup message to a Windows Terminal Services session on a specified comp
 
 ## SYNTAX
 
-### SessionInfo (Default)
-
-```
-Send-TerminalMessage [-Title] <String> [-Body] <String> [-Type <MessageBoxType>] [-TimeoutSeconds <Int32>]
- [-ProgressAction <ActionPreference>] [<CommonParameters>]
-```
-
-### BySessionInfo
+### BySessionInfo (Default)
 
 ```
 Send-TerminalMessage -SessionInfo <SessionInfo> [-Title] <String> [-Body] <String> [-Type <MessageBoxType>]
@@ -39,7 +32,9 @@ Send-TerminalMessage [-ComputerName] <String> [-SessionId] <UInt32> [-Title] <St
 The Send-TerminalMessage cmdlet sends a popup message dialog to a user session on a local or remote Windows Terminal Services host.
 You can specify the target session either by computer name and session ID, or by passing a SessionInfo object from the pipeline.
 The dialog can be customized with a title, body, timeout, and button style.
-If a MessageBoxType is specified, the user's response is returned.
+By default, the cmdlet submits the message and returns without waiting for the user.
+Specify Type or TimeoutSeconds to wait for a response.
+The cmdlet sends to up to 16 sessions concurrently and emits each result as it completes.
 
 ## EXAMPLES
 
@@ -133,7 +128,7 @@ Accept wildcard characters: False
 ### -TimeoutSeconds
 
 Timeout for the message (in seconds).
-Optional; defaults to 60 seconds.
+When waiting for a response, the default is 60 seconds. Specify 0 to wait indefinitely.
 
 ```yaml
 Type: Int32
@@ -195,7 +190,12 @@ This cmdlet supports the common parameters: -Debug, -ErrorAction, -ErrorVariable
 
 ## OUTPUTS
 
-### System.Object
+### TerminalSessions.SendMessageResult
+
+Each result identifies the target computer and session. Check Success before using Response.
+NoWait indicates that Windows accepted the message without waiting for a reply.
+Timeout indicates that Windows displayed the dialog without receiving an answer before the timeout.
+On a native failure, Success is false, Response is empty, and Error and NativeErrorCode identify the failure.
 
 ## NOTES
 

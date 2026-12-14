@@ -1,8 +1,5 @@
-﻿// Cmdlet for sending a message to a WTS session
-using System;
+using System.ComponentModel;
 using System.Management.Automation;
-using System.Runtime.InteropServices;
-using System.Threading.Tasks;
 using TerminalSessions.Native;
 
 namespace TerminalSessions.Cmdlets;
@@ -12,192 +9,122 @@ namespace TerminalSessions.Cmdlets;
 [OutputType(typeof(SendMessageResult))]
 public sealed class SendTerminalMessage : PSCmdlet
 {
-
-
-    [Parameter(Mandatory = true, Position = 0)]
+    [Parameter(Mandatory = true, Position = 2)]
     [ValidateNotNullOrEmpty]
     [Alias("t")]
-    public string? Title { get; set; }
+    public string Title { get; set; } = null!;
 
-    [Parameter(Mandatory = true, Position = 1)]
+    [Parameter(Mandatory = true, Position = 3)]
     [ValidateNotNullOrEmpty]
-    public string? Body { get; set; }
+    public string Body { get; set; } = null!;
 
-    [Parameter(Position = 2)]
+    [Parameter]
     public MessageBoxType? Type { get; set; }
 
-    [Parameter(Position = 3)]
+    [Parameter]
+    [ValidateRange(0, int.MaxValue)]
     [Alias("to")]
     public int? TimeoutSeconds { get; set; }
 
-    [Parameter(
-        ValueFromPipeline = true,
-        ParameterSetName = "BySessionInfo",
-        Mandatory = true
-    )]
+    [Parameter(Mandatory = true, ValueFromPipeline = true, ParameterSetName = "BySessionInfo")]
     public SessionInfo? SessionInfo { get; set; }
 
-    [Parameter(
-        ValueFromPipelineByPropertyName = true,
-        Mandatory = true,
-        ParameterSetName = "ByManual"
-    )]
+    [Parameter(Mandatory = true, Position = 0, ValueFromPipelineByPropertyName = true, ParameterSetName = "ByManual")]
     [ValidateNotNullOrEmpty]
-    public string? ComputerName { get; set; }
+    public string ComputerName { get; set; } = null!;
 
-    [Parameter(
-        ValueFromPipelineByPropertyName = true,
-        Mandatory = true,
-        ParameterSetName = "ByManual"
-    )]
+    [Parameter(Mandatory = true, Position = 1, ValueFromPipelineByPropertyName = true, ParameterSetName = "ByManual")]
     [ValidateRange(1, uint.MaxValue)]
     public uint SessionId { get; set; }
+
+    private const int MaxConcurrentSends = 16;
     private readonly List<SessionInfo> _sessions = [];
+    private readonly TaskCompletionSource<bool> _stopped = new();
+
     protected override void ProcessRecord()
     {
-        if (ParameterSetName == "BySessionInfo" && SessionInfo is not null)
+        _sessions.Add(SessionInfo ?? new SessionInfo
         {
-            if (SessionInfo.State.IsInactive())
-            {
-                WriteVerbose($"Session {SessionInfo.SessionId} on {SessionInfo.ComputerName} has no client attached (State: {SessionInfo.State}). Skipping.");
-                return;
-            }
-            _sessions.Add(SessionInfo);
-        }
-        else if (ParameterSetName == "ByManual" && ComputerName is not null)
-        {
-            _sessions.Add(new SessionInfo {
-                ComputerName = ComputerName,
-                SessionId = SessionId
-            });
-        }
+            ComputerName = ComputerName,
+            SessionId = SessionId
+        });
     }
 
     protected override void EndProcessing()
     {
-        bool useAdvanced = Type.HasValue || TimeoutSeconds.HasValue;
-        string title = Title ?? string.Empty;
-        string body = Body ?? string.Empty;
+        string title = Title;
+        string body = Body;
+        bool wait = Type.HasValue || TimeoutSeconds.HasValue;
+        MessageBoxType style = Type ?? MessageBoxType.BUTTON_OK;
+        int timeout = TimeoutSeconds ?? (wait ? 60 : 0);
 
-        var serverTasks = new List<Task<List<SendMessageResult>>>();
-
-        foreach (var grouping in _sessions.GroupBy(s => s.ComputerName))
+        var pending = new List<Task> { _stopped.Task };
+        int next = 0;
+        try
         {
-            string server = grouping.Key;
-            var sessionsOnServer = grouping.ToList();
-
-            serverTasks.Add(Task.Run(() =>
+            while (!_stopped.Task.IsCompleted)
             {
-                IntPtr serverInfo = IntPtr.Zero;
-                var results = new List<SendMessageResult>();
-                try
+                while (next < _sessions.Count && pending.Count <= MaxConcurrentSends && !_stopped.Task.IsCompleted)
                 {
-                    serverInfo = WtsNative.WTSOpenServerEx(server);
-
-                    var sessionTasks = new List<Task<SendMessageResult>>();
-                    foreach (var session in sessionsOnServer)
-                    {
-                        var localSession = session;
-                        sessionTasks.Add(Task.Run(() =>
-                        {
-                            try
-                            {
-                                if (useAdvanced)
-                                {
-                                    var response = WtsNative.SendMessage(
-                                        serverInfo,
-                                        localSession.SessionId,
-                                        title,
-                                        body,
-                                        Type ?? MessageBoxType.BUTTON_OK,
-                                        TimeoutSeconds ?? 60,
-                                        true
-                                    );
-                                    return new SendMessageResult {
-                                        ComputerName = localSession.ComputerName,
-                                        SessionId = localSession.SessionId,
-                                        UserName = localSession.UserName,
-                                        DomainName = localSession.DomainName,
-                                        Success = response != MessageBoxResult.Failed,
-                                        Response = response,
-                                        Error = null
-                                    };
-                                }
-                                else
-                                {
-                                    var response = WtsNative.SendMessage(
-                                        serverInfo,
-                                        localSession.SessionId,
-                                        title,
-                                        body,
-                                        0,
-                                        0,
-                                        false
-                                    );
-                                    return new SendMessageResult {
-                                        ComputerName = localSession.ComputerName,
-                                        SessionId = localSession.SessionId,
-                                        UserName = localSession.UserName,
-                                        DomainName = localSession.DomainName,
-                                        Success = response != MessageBoxResult.Failed,
-                                        Response = response,
-                                        Error = response != MessageBoxResult.Failed ? null : "Send-TerminalMessage failed"
-                                    };
-                                }
-                            }
-                            catch (Exception ex)
-                            {
-                                return new SendMessageResult {
-                                    ComputerName = localSession.ComputerName,
-                                    SessionId = localSession.SessionId,
-                                    UserName = localSession.UserName,
-                                    DomainName = localSession.DomainName,
-                                    Success = false,
-                                    Response = null,
-                                    Error = ex.Message
-                                };
-                            }
-                        }));
-                    }
-
-                    Task.WaitAll([.. sessionTasks]);
-                    foreach (var task in sessionTasks)
-                    {
-                        results.Add(task.Result);
-                    }
-                }
-                catch (Exception ex)
-                {
-                    results.Add(new SendMessageResult {
-                        ComputerName = server,
-                        SessionId = 0,
-                        UserName = string.Empty,
-                        DomainName = string.Empty,
-                        Success = false,
-                        Response = null,
-                        Error = ex.Message
-                    });
-                }
-                finally
-                {
-                    if (serverInfo != IntPtr.Zero)
-                    {
-                        WtsNative.WTSCloseServer(serverInfo);
-                    }
+                    SessionInfo session = _sessions[next++];
+                    pending.Add(Task.Run(() => Send(session, title, body, style, timeout, wait)));
                 }
 
-                return results;
-            }));
-        }
+                if (pending.Count == 1)
+                    break;
 
-        Task.WaitAll([.. serverTasks]);
-        foreach (var serverTask in serverTasks)
-        {
-            foreach (var result in serverTask.Result)
-            {
-                WriteVerbose($"SessionId: {result.SessionId}, response: {result.Response}");
+                int completed = Task.WaitAny(pending.ToArray());
+                if (_stopped.Task.IsCompleted)
+                    break;
+
+                var send = (Task<SendMessageResult>)pending[completed];
+                pending.RemoveAt(completed);
+                SendMessageResult result = send.GetAwaiter().GetResult();
                 WriteObject(result);
             }
         }
+        finally
+        {
+            _stopped.TrySetResult(true);
+        }
+    }
+
+    protected override void StopProcessing()
+    {
+        _stopped.TrySetResult(true);
+    }
+
+    private SendMessageResult Send(SessionInfo session, string title, string body, MessageBoxType style, int timeout, bool wait)
+    {
+        var result = new SendMessageResult
+        {
+            ComputerName = session.ComputerName,
+            SessionId = session.SessionId,
+            UserName = session.UserName,
+            DomainName = session.DomainName
+        };
+
+        IntPtr server = IntPtr.Zero;
+        try
+        {
+            server = WtsNative.WTSOpenServerEx(session.ComputerName);
+            if (!_stopped.Task.IsCompleted)
+            {
+                result.Response = WtsNative.SendMessage(server, session.SessionId, title, body, style, timeout, wait);
+                result.Success = true;
+            }
+        }
+        catch (Win32Exception error)
+        {
+            result.Error = error.Message;
+            result.NativeErrorCode = error.NativeErrorCode;
+        }
+        finally
+        {
+            if (server != IntPtr.Zero)
+                WtsNative.WTSCloseServer(server);
+        }
+
+        return result;
     }
 }

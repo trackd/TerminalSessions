@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Management.Automation;
 
 namespace TerminalSessions.Cmdlets;
@@ -63,44 +63,40 @@ public class GetTerminalClientInfo : PSCmdlet
 
   protected override void EndProcessing()
   {
-    // Group sessions by server
-    foreach (var group in _sessions.GroupBy(s => s.ComputerName))
+    foreach (var group in _sessions.GroupBy(session => session.ComputerName, StringComparer.OrdinalIgnoreCase))
     {
-      IntPtr serverInfo = IntPtr.Zero;
+      IntPtr server;
       try
       {
-        serverInfo = WtsNative.WTSOpenServerEx(group.Key);
+        server = WtsNative.WTSOpenServerEx(group.Key);
+      }
+      catch (System.ComponentModel.Win32Exception error)
+      {
+        WriteError(new ErrorRecord(error, "GetTerminalClientInfo", ErrorCategory.InvalidOperation, group.Key));
+        continue;
+      }
+
+      try
+      {
         foreach (var session in group)
         {
+          ClientInfo info;
           try
           {
-            var info = WtsNative.WTSQueryClientInfo(serverInfo, session.SessionId);
-            WriteObject(info);
+            info = WtsNative.WTSQueryClientInfo(server, session.SessionId);
           }
-          catch (Exception ex)
+          catch (Exception error) when (error is System.ComponentModel.Win32Exception or InvalidOperationException)
           {
-            WriteError(new ErrorRecord(
-              ex,
-              "TerminalClientInfoSession",
-              ErrorCategory.InvalidOperation,
-              session));
+            WriteError(new ErrorRecord(error, "GetTerminalClientInfo", ErrorCategory.InvalidOperation, session));
+            continue;
           }
+
+          WriteObject(info);
         }
-      }
-      catch (Exception ex)
-      {
-        WriteError(new ErrorRecord(
-          ex,
-          "TerminalSessionsServer",
-          ErrorCategory.OpenError,
-          group.Key));
       }
       finally
       {
-        if (serverInfo != IntPtr.Zero)
-        {
-          WtsNative.WTSCloseServer(serverInfo);
-        }
+        WtsNative.WTSCloseServer(server);
       }
     }
   }
