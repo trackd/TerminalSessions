@@ -82,19 +82,20 @@ public static class WtsNative
   /// <summary>Enumerates matching user sessions without idle and logon times.</summary>
   public static SessionInfo[] WTSEnumerateSessionsExtra(
     IntPtr serverHandle, string serverName, bool onlineOnly, WtsConnectState? state)
-    => EnumerateSessions(serverHandle, serverName, includeTiming: false, onlineOnly, state);
+    => EnumerateSessions<SessionInfo>(serverHandle, serverName, onlineOnly, state);
 
   /// <summary>Enumerates user sessions with idle and logon times.</summary>
-  public static SessionInfo[] WTSEnumerateSessionsWithDetails(IntPtr serverHandle, string serverName)
+  public static SessionInfoExtra[] WTSEnumerateSessionsWithDetails(IntPtr serverHandle, string serverName)
     => WTSEnumerateSessionsWithDetails(serverHandle, serverName, onlineOnly: false, state: null);
 
   /// <summary>Enumerates matching user sessions with idle and logon times.</summary>
-  public static SessionInfo[] WTSEnumerateSessionsWithDetails(
+  public static SessionInfoExtra[] WTSEnumerateSessionsWithDetails(
     IntPtr serverHandle, string serverName, bool onlineOnly, WtsConnectState? state)
-    => EnumerateSessions(serverHandle, serverName, includeTiming: true, onlineOnly, state);
+    => EnumerateSessions<SessionInfoExtra>(serverHandle, serverName, onlineOnly, state);
 
-  private static SessionInfo[] EnumerateSessions(
-    IntPtr serverHandle, string serverName, bool includeTiming, bool onlineOnly, WtsConnectState? state)
+  private static TSession[] EnumerateSessions<TSession>(
+    IntPtr serverHandle, string serverName, bool onlineOnly, WtsConnectState? state)
+    where TSession : SessionInfo, new()
   {
     int level = 1;
     if (!WtsInterop.WTSEnumerateSessionsExW(serverHandle, ref level, 0, out IntPtr rawInfo, out int count))
@@ -107,7 +108,7 @@ public static class WtsNative
       if (rawInfo == IntPtr.Zero)
         return [];
 
-      List<SessionInfo> sessions = new(count);
+      List<TSession> sessions = new(count);
       int structSize = Marshal.SizeOf<WtsStructures.WTS_SESSION_INFO_1W>();
       IntPtr current = rawInfo;
 
@@ -119,7 +120,7 @@ public static class WtsNative
             (state.HasValue && info.State != state.Value))
           continue;
 
-        var session = new SessionInfo
+        var session = new TSession
         {
           SessionId = info.SessionId,
           State = info.State,
@@ -129,15 +130,15 @@ public static class WtsNative
           ComputerName = serverName
         };
 
-        if (includeTiming)
+        if (session is SessionInfoExtra detailed)
         {
           try
           {
             var timing = QueryRawSessionInfo(serverHandle, info.SessionId);
-            session.LogonTime = WtsHelpers.ConvertFileTimeToLocal(timing.LogonTimeUTC);
+            detailed.LogonTime = WtsHelpers.ConvertFileTimeToLocal(timing.LogonTimeUTC);
             DateTime? lastInput = WtsHelpers.ConvertFileTimeToLocal(timing.LastInputTimeUTC);
             DateTime? currentTime = WtsHelpers.ConvertFileTimeToLocal(timing.CurrentTimeUTC);
-            session.IdleTime = currentTime - lastInput;
+            detailed.IdleTime = currentTime - lastInput;
           }
           catch (Exception error) when (error is Win32Exception or InvalidOperationException)
           {

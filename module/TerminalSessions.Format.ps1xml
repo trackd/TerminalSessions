@@ -2,9 +2,9 @@
 <Configuration>
   <ViewDefinitions>
     <View>
-      <Name>TerminalSessions.SessionInfo</Name>
+      <Name>TerminalSessions.SessionInfoExtra</Name>
       <ViewSelectedBy>
-        <TypeName>TerminalSessions.SessionInfo</TypeName>
+        <TypeName>TerminalSessions.SessionInfoExtra</TypeName>
       </ViewSelectedBy>
       <TableControl>
         <AutoSize />
@@ -145,6 +145,101 @@
         </TableRowEntries>
       </TableControl>
     </View>
+    <View>
+      <Name>TerminalSessions.SessionInfo</Name>
+      <ViewSelectedBy>
+        <TypeName>TerminalSessions.SessionInfo</TypeName>
+      </ViewSelectedBy>
+      <TableControl>
+        <AutoSize />
+        <TableHeaders>
+          <TableColumnHeader>
+            <Label>ComputerName</Label>
+          </TableColumnHeader>
+          <TableColumnHeader>
+            <Label>SessionId</Label>
+          </TableColumnHeader>
+          <TableColumnHeader>
+            <Label>SessionName</Label>
+          </TableColumnHeader>
+          <TableColumnHeader>
+            <Label>State</Label>
+          </TableColumnHeader>
+          <!-- <TableColumnHeader>
+            <Label>DomainName</Label>
+          </TableColumnHeader>
+          <TableColumnHeader>
+            <Label>UserName</Label>
+          </TableColumnHeader> -->
+          <TableColumnHeader>
+            <Label>User</Label>
+          </TableColumnHeader>
+          <TableColumnHeader>
+            <Label>ClientName</Label>
+          </TableColumnHeader>
+        </TableHeaders>
+        <TableRowEntries>
+          <TableRowEntry>
+            <TableColumnItems>
+              <TableColumnItem>
+                <PropertyName>ComputerName</PropertyName>
+              </TableColumnItem>
+              <TableColumnItem>
+                <PropertyName>SessionId</PropertyName>
+              </TableColumnItem>
+              <TableColumnItem>
+                <PropertyName>SessionName</PropertyName>
+              </TableColumnItem>
+              <TableColumnItem>
+                <ScriptBlock>
+                if ($PSStyle) {
+                    $state = @{
+                        Disconnected = $PSStyle.Foreground.BrightBlack
+                        Connected    = $PSStyle.Foreground.BrightGreen
+                        Reset        = $PSStyle.Reset
+                    }
+                }
+                else {
+                    $state = @{
+                        Disconnected = "$([char]27)[90m"
+                        Connected    = "$([char]27)[92m"
+                        Reset        = "$([char]27)[0m"
+                    }
+                }
+                if ($_.State -eq 'Disconnected') {
+                    '{0}{1}{2}' -f $state.Disconnected, $_.State.ToString(), $state.Reset
+                }
+                elseif ($_.State -eq 'Connected' -or $_.State -eq 'Active') {
+                    '{0}{1}{2}' -f $state.Connected, $_.State.ToString(), $state.Reset
+                }
+                else {
+                    $_.State
+                }
+                </ScriptBlock>
+              </TableColumnItem>
+              <!-- <TableColumnItem>
+                <PropertyName>DomainName</PropertyName>
+              </TableColumnItem>
+              <TableColumnItem>
+                <PropertyName>UserName</PropertyName>
+              </TableColumnItem> -->
+              <TableColumnItem>
+                <ScriptBlock>
+                  if ($_.DomainName) {
+                    return ('{0}\{1}' -f $_.DomainName, $_.UserName)
+                  }
+                  $_.UserName
+              </ScriptBlock>
+              </TableColumnItem>
+              <TableColumnItem>
+                <PropertyName>ClientName</PropertyName>
+              </TableColumnItem>
+            </TableColumnItems>
+          </TableRowEntry>
+        </TableRowEntries>
+      </TableControl>
+    </View>
+
     <View>
       <Name>TerminalSessions.WTSInfo</Name>
       <ViewSelectedBy>

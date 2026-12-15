@@ -95,11 +95,13 @@ internal static class RemoteSessionQuery
 
     foreach (PSObject record in records)
     {
-      var result = new SessionInfo
-      {
-        IdleTime = Read<TimeSpan?>(record, nameof(SessionInfo.IdleTime)),
-        LogonTime = Read<DateTime?>(record, nameof(SessionInfo.LogonTime))
-      };
+      SessionInfo result = simple
+        ? new SessionInfo()
+        : new SessionInfoExtra
+        {
+          IdleTime = Read<TimeSpan?>(record, nameof(SessionInfoExtra.IdleTime)),
+          LogonTime = Read<DateTime?>(record, nameof(SessionInfoExtra.LogonTime))
+        };
 
       // Keep the address the caller supplied so later cmdlets target the same host.
       result.ComputerName = computerName;

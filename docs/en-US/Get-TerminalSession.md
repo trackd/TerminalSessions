@@ -183,7 +183,7 @@ Accept wildcard characters: False
 
 ### -Simple
 
-Skips the per-session query for idle and logon times. The cmdlet still returns SessionInfo objects with client names when available. IdleTime and LogonTime are null.
+Skips the per-session query for idle and logon times. Returns basic SessionInfo objects with client names when available.
 
 ```yaml
 Type: SwitchParameter
@@ -219,7 +219,13 @@ Accept wildcard characters: False
 
 ## OUTPUTS
 
+### TerminalSessions.SessionInfoExtra
+
+The default detailed result includes idle and logon times when available.
+
 ### TerminalSessions.SessionInfo
+
+The basic result returned by Simple.
 
 ## NOTES
 

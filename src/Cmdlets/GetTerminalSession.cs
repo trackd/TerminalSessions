@@ -9,7 +9,7 @@ namespace TerminalSessions.Cmdlets;
 /// </summary>
 [Cmdlet(VerbsCommon.Get, "TerminalSession", DefaultParameterSetName = "ByComputerName")]
 [Alias("Get-WTSSession", "gts")]
-[OutputType(typeof(SessionInfo))]
+[OutputType(typeof(SessionInfo), typeof(SessionInfoExtra))]
 public class GetTerminalSession : PSCmdlet
 {
   /// <summary>

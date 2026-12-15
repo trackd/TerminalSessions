@@ -40,10 +40,10 @@ Describe 'Get-TerminalSession basic enumeration' {
         }
 
         $session = Get-TerminalSession @Options -ErrorAction Stop | Select-Object -First 1
-        $session | Should -BeOfType ([TerminalSessions.SessionInfo])
+        $session | Should -BeOfType ([TerminalSessions.SessionInfoExtra])
     }
 
-    It 'keeps the session type and omits timing with -Simple' {
+    It 'returns basic session objects with -Simple' {
         if ($localSessions.Count -eq 0) {
             Set-ItResult -Skipped -Because 'No interactive user sessions are available'
             return
@@ -53,8 +53,8 @@ Describe 'Get-TerminalSession basic enumeration' {
         $session = Get-TerminalSession -Simple -Detailed -State $state -ErrorAction Stop | Select-Object -First 1
         $session | Should -BeOfType ([TerminalSessions.SessionInfo])
         $session.State | Should -Be $state
-        $session.IdleTime | Should -BeNullOrEmpty
-        $session.LogonTime | Should -BeNullOrEmpty
+        $session.PSObject.Properties['IdleTime'] | Should -BeNullOrEmpty
+        $session.PSObject.Properties['LogonTime'] | Should -BeNullOrEmpty
     }
 
     It 'Pipeline stop with Select-Object -First does not error' {
