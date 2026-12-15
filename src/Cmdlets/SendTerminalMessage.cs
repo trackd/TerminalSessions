@@ -99,6 +99,15 @@ public sealed class SendTerminalMessage : PSCmdlet
         finally
         {
             _stop.Cancel();
+            // Keep ownership of any native calls until their workers close the handles.
+            try
+            {
+                Task.WaitAll(pending.ToArray());
+            }
+            catch (AggregateException)
+            {
+                // Pending results are discarded during shutdown. WaitAll observes their exceptions.
+            }
         }
     }
 

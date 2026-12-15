@@ -34,7 +34,7 @@ You can specify the target session either by computer name and session ID, or by
 The dialog can be customized with a title, body, timeout, and button style.
 By default, the cmdlet submits the message and returns without waiting for the user.
 Specify Type or TimeoutSeconds to wait for a response.
-The cmdlet emits results as they complete, with up to 16 native sends in flight across invocations in the same process. Stopping the pipeline cancels queued sends. Windows finishes any send that has already started.
+The cmdlet emits results as they complete, with up to 16 native sends in flight across invocations in the same process. Stopping the pipeline cancels queued sends. If a send has already entered Windows, stopping waits for that call to return and releases its server handle before the command exits.
 
 ## EXAMPLES
 
