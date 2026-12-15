@@ -1,4 +1,3 @@
-﻿
 Microsoft Visual Studio Solution File, Format Version 12.00
 # Visual Studio Version 17
 VisualStudioVersion = 17.5.2.0
@@ -12,37 +11,17 @@ EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
 		Debug|Any CPU = Debug|Any CPU
-		Debug|x64 = Debug|x64
-		Debug|x86 = Debug|x86
 		Release|Any CPU = Release|Any CPU
-		Release|x64 = Release|x64
-		Release|x86 = Release|x86
 	EndGlobalSection
 	GlobalSection(ProjectConfigurationPlatforms) = postSolution
 		{8625ADBE-5A9E-D98A-7AC8-73C8B7B69957}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
 		{8625ADBE-5A9E-D98A-7AC8-73C8B7B69957}.Debug|Any CPU.Build.0 = Debug|Any CPU
-		{8625ADBE-5A9E-D98A-7AC8-73C8B7B69957}.Debug|x64.ActiveCfg = Debug|Any CPU
-		{8625ADBE-5A9E-D98A-7AC8-73C8B7B69957}.Debug|x64.Build.0 = Debug|Any CPU
-		{8625ADBE-5A9E-D98A-7AC8-73C8B7B69957}.Debug|x86.ActiveCfg = Debug|Any CPU
-		{8625ADBE-5A9E-D98A-7AC8-73C8B7B69957}.Debug|x86.Build.0 = Debug|Any CPU
 		{8625ADBE-5A9E-D98A-7AC8-73C8B7B69957}.Release|Any CPU.ActiveCfg = Release|Any CPU
 		{8625ADBE-5A9E-D98A-7AC8-73C8B7B69957}.Release|Any CPU.Build.0 = Release|Any CPU
-		{8625ADBE-5A9E-D98A-7AC8-73C8B7B69957}.Release|x64.ActiveCfg = Release|Any CPU
-		{8625ADBE-5A9E-D98A-7AC8-73C8B7B69957}.Release|x64.Build.0 = Release|Any CPU
-		{8625ADBE-5A9E-D98A-7AC8-73C8B7B69957}.Release|x86.ActiveCfg = Release|Any CPU
-		{8625ADBE-5A9E-D98A-7AC8-73C8B7B69957}.Release|x86.Build.0 = Release|Any CPU
 		{B663BA95-4991-41CE-8BD6-4304426E8A3B}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
 		{B663BA95-4991-41CE-8BD6-4304426E8A3B}.Debug|Any CPU.Build.0 = Debug|Any CPU
-		{B663BA95-4991-41CE-8BD6-4304426E8A3B}.Debug|x64.ActiveCfg = Debug|Any CPU
-		{B663BA95-4991-41CE-8BD6-4304426E8A3B}.Debug|x64.Build.0 = Debug|Any CPU
-		{B663BA95-4991-41CE-8BD6-4304426E8A3B}.Debug|x86.ActiveCfg = Debug|Any CPU
-		{B663BA95-4991-41CE-8BD6-4304426E8A3B}.Debug|x86.Build.0 = Debug|Any CPU
 		{B663BA95-4991-41CE-8BD6-4304426E8A3B}.Release|Any CPU.ActiveCfg = Release|Any CPU
 		{B663BA95-4991-41CE-8BD6-4304426E8A3B}.Release|Any CPU.Build.0 = Release|Any CPU
-		{B663BA95-4991-41CE-8BD6-4304426E8A3B}.Release|x64.ActiveCfg = Release|Any CPU
-		{B663BA95-4991-41CE-8BD6-4304426E8A3B}.Release|x64.Build.0 = Release|Any CPU
-		{B663BA95-4991-41CE-8BD6-4304426E8A3B}.Release|x86.ActiveCfg = Release|Any CPU
-		{B663BA95-4991-41CE-8BD6-4304426E8A3B}.Release|x86.Build.0 = Release|Any CPU
 	EndGlobalSection
 	GlobalSection(SolutionProperties) = preSolution
 		HideSolutionNode = FALSE
