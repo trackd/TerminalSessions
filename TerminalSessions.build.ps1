@@ -95,7 +95,7 @@ task GenerateHelp -if (-not $SkipHelp) {
     if (-not (Test-Path -LiteralPath $folders.DocsPath)) {
         throw "Documentation path not found at: $($folders.DocsPath)"
     }
-    Import-Module -Name Microsoft.PowerShell.PlatyPS -RequiredVersion 1.0.1 -ErrorAction Stop
+    Import-Module -Name Microsoft.PowerShell.PlatyPS -MinimumVersion 1.0.4 -ErrorAction Stop
 
     $modulePath = Join-Path $folders.OutputPath 'TerminalSessions.psd1'
     if (-not (Test-Path $modulePath)) {
@@ -138,7 +138,7 @@ task Package {
     if (-not (Test-Path -LiteralPath $worker -PathType Leaf)) {
         throw 'Build TerminalSessions with its message worker before packaging it.'
     }
-    Import-Module -Name Microsoft.PowerShell.PSResourceGet -RequiredVersion 1.3.1 -ErrorAction Stop
+    Import-Module -Name Microsoft.PowerShell.PSResourceGet -MinimumVersion 1.3.1 -ErrorAction Stop
     $packagePath = Join-Path $PSScriptRoot 'artifacts' 'package'
     $null = New-Item -Path $packagePath -ItemType Directory -Force
     Compress-PSResource -Path $folders.OutputPath -DestinationPath $packagePath -ErrorAction Stop

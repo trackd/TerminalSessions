@@ -9,3 +9,4 @@ output/
 */obj/*
 tmp/
 maml/
+/.tools/

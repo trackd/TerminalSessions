@@ -36,9 +36,9 @@ jobs:
         with:
           persist-credentials: false
 
-      - uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68 # v6.0.0
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
         with:
-          dotnet-version: '10.0.x'
+          dotnet-version: '11.0.x'
 
       - name: Set release version
         if: inputs.version != ''
@@ -57,9 +57,12 @@ jobs:
         if: '!cancelled() && steps.build.outcome == ''success'''
         run: |
           $ErrorActionPreference = 'Stop'
-          $pester = Get-Module -ListAvailable -FullyQualifiedName @{ ModuleName = 'Pester'; RequiredVersion = '5.7.1' } |
+          $env:PSModulePath = (Join-Path $PWD '.tools/Modules') + [IO.Path]::PathSeparator + $env:PSModulePath
+          $pester = Get-Module -ListAvailable -FullyQualifiedName @{ ModuleName = 'Pester'; ModuleVersion = '6.3.0' } |
+              Where-Object { -not $_.PrivateData.PSData.Prerelease -and $_.PowerShellVersion -le [version]'5.1' } |
+              Sort-Object Version -Descending |
               Select-Object -First 1
-          if (-not $pester) { throw 'Pester 5.7.1 was not restored.' }
+          if (-not $pester) { throw 'Pester 6.3.0 or later was not restored.' }
           $manifest = Join-Path $pester.ModuleBase 'Pester.psd1'
           powershell.exe -NoLogo -NoProfile -NonInteractive -File ./tests/Invoke-Tests.ps1 -PesterManifest $manifest -ResultPath ./artifacts/test-results/windows-powershell.xml
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }

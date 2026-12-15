@@ -1,4 +1,5 @@
 #! /usr/bin/pwsh
+#Requires -Version 7.4
 param(
     [ValidateSet('Debug', 'Release')]
     [string]$Configuration = 'Release',
@@ -17,8 +18,13 @@ $buildparams = @{
     File          = Join-Path $PSScriptRoot 'TerminalSessions.build.ps1'
     Task          = 'All'
 }
-& (Join-Path $PSScriptRoot '.github/Initialize-Build.ps1')
-Import-Module -Name InvokeBuild -RequiredVersion 5.14.23
+pwsh.exe -NoProfile -NonInteractive -File (Join-Path $PSScriptRoot '.github/Initialize-Build.ps1')
+if ($LASTEXITCODE -ne 0) {
+    throw "Build dependency restore failed with exit code $LASTEXITCODE."
+}
+$modulePath = Join-Path $PSScriptRoot '.tools/Modules'
+$env:PSModulePath = $modulePath + [IO.Path]::PathSeparator + $env:PSModulePath
+Import-Module -Name InvokeBuild -MinimumVersion 5.14.23
 
 if ($task) {
     $buildparams.Task = $task
@@ -32,7 +38,7 @@ if (-Not $env:CI) {
     $sb = {
         param($bp)
         $ErrorActionPreference = 'Stop'
-        Import-Module -Name InvokeBuild -RequiredVersion 5.14.23
+        Import-Module -Name InvokeBuild -MinimumVersion 5.14.23
         Invoke-Build @bp
     }
     pwsh.exe -NoProfile -Command $sb -args $buildparams

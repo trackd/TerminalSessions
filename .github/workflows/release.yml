@@ -136,7 +136,8 @@ jobs:
           PACKAGE_PATH: ${{ steps.package.outputs.path }}
         run: |
           $ErrorActionPreference = 'Stop'
-          Import-Module -Name Microsoft.PowerShell.PSResourceGet -RequiredVersion 1.3.1
+          $env:PSModulePath = (Join-Path $PWD '.tools/Modules') + [IO.Path]::PathSeparator + $env:PSModulePath
+          Import-Module -Name Microsoft.PowerShell.PSResourceGet -MinimumVersion 1.3.1
           Publish-PSResource -NupkgPath $env:PACKAGE_PATH -Repository PSGallery -ApiKey $env:PSGALLERY_API_KEY
 
       - name: Create GitHub release

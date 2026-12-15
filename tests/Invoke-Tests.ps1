@@ -7,7 +7,9 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
-Import-Module -Name $PesterManifest -RequiredVersion 5.7.1
+$modulePath = Join-Path $PSScriptRoot '../.tools/Modules'
+$env:PSModulePath = $modulePath + [IO.Path]::PathSeparator + $env:PSModulePath
+Import-Module -Name $PesterManifest -MinimumVersion 6.3.0
 
 $ResultPath = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($ResultPath)
 $null = New-Item -Path (Split-Path -Path $ResultPath -Parent) -ItemType Directory -Force
