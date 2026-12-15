@@ -34,7 +34,7 @@ It uses the WTSEnumerateSessionsExW API to query session information including s
 
 Credential opens a temporary PowerShell connection and runs a local WTS query on the target.
 Session runs the same query through an existing PSSession, which remains open for later calls.
-The remote PowerShell endpoint must support remoting and allow FullLanguage. The query loads the local TerminalSessions binary into the remote PowerShell process as needed, without installing a module or copying a DLL to disk.
+The remote PowerShell endpoint must support remoting and allow FullLanguage. The query loads the local TerminalSessions binary into the remote PowerShell process as needed, without installing a module or copying a DLL to disk. Restricted endpoints such as JEA and hosts whose application-control policy blocks in-memory assembly loading cannot use this query path.
 The account needs access to the PowerShell endpoint and permission to enumerate WTS sessions.
 The remote identity applies to the query. A later cmdlet in the pipeline runs under its own security context.
 

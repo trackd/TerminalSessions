@@ -60,7 +60,7 @@ public class RemoveTerminalSession : PSCmdlet
       ComputerName = ComputerName,
       SessionId = SessionId
     };
-    string target = $"Session {session.SessionId} for {session.UserName}@{session.ComputerName}";
+    string target = SessionConfirmation.DescribeTarget(session);
     if ((Force.IsPresent && SessionConfirmation.CanSkipDefaultPrompt(this)) || ShouldProcess(target, "Log off"))
       _sessions.Add(session);
   }

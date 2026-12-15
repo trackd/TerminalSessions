@@ -132,7 +132,7 @@ public sealed class SendTerminalMessage : PSCmdlet
             result.Error = error.Message;
             result.NativeErrorCode = error.NativeErrorCode;
         }
-        catch (IOException error)
+        catch (Exception error) when (error is IOException or InvalidOperationException or UnauthorizedAccessException)
         {
             result.Error = error.Message;
         }

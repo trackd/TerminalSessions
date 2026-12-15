@@ -34,7 +34,9 @@ You can specify the target session either by computer name and session ID, or by
 The dialog can be customized with a title, body, timeout, and button style.
 By default, the cmdlet submits the message and returns without waiting for the user.
 Specify Type or TimeoutSeconds to wait for a response.
-The cmdlet emits results as they complete, with up to 16 message workers across invocations in the same PowerShell process. Stopping the pipeline cancels queued sends and terminates active workers. A message Windows has already delivered can remain visible until the recipient answers or the dialog times out.
+Result order follows completion order and may differ from input order. The cmdlet runs up to 16 message workers across invocations in the same PowerShell process. Stopping the pipeline cancels queued sends and terminates active workers. A message Windows has already delivered can remain visible until the recipient answers or the dialog times out.
+
+Endpoint application-control policies must allow the bundled TerminalSessions.MessageWorker.exe to run on the computer issuing the send.
 
 ## EXAMPLES
 

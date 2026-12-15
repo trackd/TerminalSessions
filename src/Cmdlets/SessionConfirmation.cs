@@ -4,6 +4,14 @@ namespace TerminalSessions.Cmdlets;
 
 internal static class SessionConfirmation
 {
+  internal static string DescribeTarget(SessionInfo session)
+  {
+    string target = $"Session {session.SessionId} on {session.ComputerName}";
+    return string.IsNullOrEmpty(session.UserName)
+      ? target
+      : $"{target} for {session.UserName}";
+  }
+
   internal static bool CanSkipDefaultPrompt(PSCmdlet cmdlet)
   {
     var parameters = cmdlet.MyInvocation.BoundParameters;

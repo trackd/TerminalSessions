@@ -9,11 +9,11 @@ internal static class RemoteSessionQuery
   private const string AssemblyRequired = "TerminalSessions.AssemblyRequired";
 
   private static readonly Guid ModuleId = typeof(WtsNative).Module.ModuleVersionId;
-  private static readonly Lazy<string> AssemblyPayload = new(() =>
-    Convert.ToBase64String(File.ReadAllBytes(typeof(WtsNative).Assembly.Location)));
+  private static readonly Lazy<byte[]> AssemblyBytes = new(() =>
+    File.ReadAllBytes(typeof(WtsNative).Assembly.Location));
 
   private const string QueryScript = """
-    param([guid]$ModuleId, [string]$AssemblyPayload, [bool]$OnlineOnly, $State)
+    param([guid]$ModuleId, [byte[]]$AssemblyBytes, [bool]$OnlineOnly, $State)
 
     if ($ExecutionContext.SessionState.LanguageMode -ne 'FullLanguage') {
         throw 'The PowerShell endpoint must allow FullLanguage to load the TerminalSessions query code.'
@@ -28,12 +28,12 @@ internal static class RemoteSessionQuery
     }
 
     if ($null -eq $assembly) {
-        if ([string]::IsNullOrEmpty($AssemblyPayload)) {
+        if ($null -eq $AssemblyBytes -or $AssemblyBytes.Length -eq 0) {
             'TerminalSessions.AssemblyRequired'
             return
         }
 
-        $assembly = [Reflection.Assembly]::Load([Convert]::FromBase64String($AssemblyPayload))
+        $assembly = [Reflection.Assembly]::Load($AssemblyBytes)
         if ($assembly.ManifestModule.ModuleVersionId -ne $ModuleId) {
             throw 'The TerminalSessions DLL on disk differs from the loaded build. Reimport it in a fresh PowerShell process.'
         }
@@ -48,11 +48,11 @@ internal static class RemoteSessionQuery
     """;
 
   private const string InvokeRemoteScript = """
-    param($ComputerName, $Credential, $Session, $Query, $ModuleId, $AssemblyPayload, $OnlineOnly, $State)
+    param($ComputerName, $Credential, $Session, $Query, $ModuleId, $AssemblyBytes, $OnlineOnly, $State)
 
     $remoteParameters = @{
         ScriptBlock  = $Query
-        ArgumentList = @($ModuleId, $AssemblyPayload, $OnlineOnly, $State)
+        ArgumentList = @($ModuleId, $AssemblyBytes, $OnlineOnly, $State)
         ErrorAction  = 'Stop'
     }
     if ($null -ne $Session) {
@@ -79,13 +79,13 @@ internal static class RemoteSessionQuery
     var query = ScriptBlock.Create(QueryScript);
     var invoke = ScriptBlock.Create(InvokeRemoteScript);
 
-    System.Collections.ObjectModel.Collection<PSObject> InvokeQuery(string? payload) =>
-      invocation.InvokeScript(true, invoke, null, computerName, credential, session, query, ModuleId, payload, onlineOnly, (int?)state);
+    System.Collections.ObjectModel.Collection<PSObject> InvokeQuery(byte[]? assemblyBytes) =>
+      invocation.InvokeScript(true, invoke, null, computerName, credential, session, query, ModuleId, assemblyBytes, onlineOnly, (int?)state);
 
     // One-off connections only get one invocation. Reused sessions ask for the DLL on a cache miss.
-    var records = InvokeQuery(session is null ? AssemblyPayload.Value : null);
+    var records = InvokeQuery(session is null ? AssemblyBytes.Value : null);
     if (session is not null && records.Count == 1 && records[0].BaseObject is string status && status == AssemblyRequired)
-      records = InvokeQuery(AssemblyPayload.Value);
+      records = InvokeQuery(AssemblyBytes.Value);
 
     foreach (PSObject record in records)
     {
