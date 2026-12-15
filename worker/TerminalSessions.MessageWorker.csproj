@@ -1,0 +1,13 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net472</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <LangVersion>13.0</LangVersion>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="../src/Native/*.cs" Link="Native/%(Filename)%(Extension)" />
+    <Compile Include="../src/Models/*.cs" Link="Models/%(Filename)%(Extension)" />
+  </ItemGroup>
+</Project>

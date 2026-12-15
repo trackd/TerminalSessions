@@ -1,6 +1,6 @@
 using System.ComponentModel;
 using System.Management.Automation;
-using TerminalSessions.Native;
+
 
 namespace TerminalSessions.Cmdlets;
 
@@ -39,7 +39,7 @@ public sealed class SendTerminalMessage : PSCmdlet
 
     private const int MaxConcurrentSends = 16;
     private readonly List<SessionInfo> _sessions = [];
-    // Native WTS calls already in flight have to finish on their own.
+    // Bound the number of child processes across invocations in this host.
     private static readonly SemaphoreSlim SendSlots = new(MaxConcurrentSends);
     private readonly CancellationTokenSource _stop = new();
 
@@ -99,7 +99,7 @@ public sealed class SendTerminalMessage : PSCmdlet
         finally
         {
             _stop.Cancel();
-            // Keep ownership of any native calls until their workers close the handles.
+            // Wait for stopped workers to exit and release their slots.
             try
             {
                 Task.WaitAll(pending.ToArray());
@@ -123,23 +123,18 @@ public sealed class SendTerminalMessage : PSCmdlet
             DomainName = session.DomainName
         };
 
-        IntPtr server = IntPtr.Zero;
         try
         {
-            server = WtsNative.WTSOpenServerEx(session.ComputerName);
-            stopping.ThrowIfCancellationRequested();
-            result.Response = WtsNative.SendMessage(server, session.SessionId, title, body, style, timeout, wait);
-            result.Success = true;
+            MessageSendWorker.Send(result, title, body, style, timeout, wait, stopping);
         }
         catch (Win32Exception error)
         {
             result.Error = error.Message;
             result.NativeErrorCode = error.NativeErrorCode;
         }
-        finally
+        catch (IOException error)
         {
-            if (server != IntPtr.Zero)
-                WtsNative.WTSCloseServer(server);
+            result.Error = error.Message;
         }
 
         return result;

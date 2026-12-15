@@ -492,5 +492,20 @@ public static class WtsNative
       WTSCloseServer(server);
     }
   }
+
+  internal static MessageBoxResult SendMessageOrThrow(
+    string computerName, uint sessionId, string title, string body, MessageBoxType style, int timeout, bool wait)
+  {
+    IntPtr server = WTSOpenServerEx(computerName);
+    try
+    {
+      return SendMessage(server, sessionId, title, body, style, timeout, wait);
+    }
+    finally
+    {
+      WTSCloseServer(server);
+    }
+  }
+
   #endregion
 }

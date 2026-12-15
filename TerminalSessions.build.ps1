@@ -15,6 +15,8 @@ $script:folders = @{
         DocsPath         = Join-Path $PSScriptRoot 'docs' 'en-US'
         TestPath         = Join-Path $PSScriptRoot 'tests'
         CsprojPath       = Join-Path $PSScriptRoot 'src' 'TerminalSessions.csproj'
+        WorkerProject    = Join-Path $PSScriptRoot 'worker' 'TerminalSessions.MessageWorker.csproj'
+        WorkerPath       = Join-Path $PSScriptRoot 'worker' 'bin' $Configuration 'net472' 'TerminalSessions.MessageWorker.exe'
         BinPath          = Join-Path $PSScriptRoot 'src' 'bin' $Configuration 'netstandard2.0'
 }
 
@@ -38,9 +40,11 @@ task Build {
     Push-Location $folders.SourcePath
     try {
         $moduleManifest = Import-PowerShellDataFile -LiteralPath (Join-Path $folders.ModuleSourcePath 'TerminalSessions.psd1')
-        $buildOutput = dotnet build $folders.CsprojPath --configuration $Configuration --nologo --verbosity minimal "-p:Version=$($moduleManifest.ModuleVersion)" 2>&1
-        if ($LASTEXITCODE -ne 0) {
-            throw "Build failed:`n$buildOutput"
+        foreach ($project in @($folders.CsprojPath, $folders.WorkerProject)) {
+            $buildOutput = dotnet build $project --configuration $Configuration --nologo --verbosity minimal "-p:Version=$($moduleManifest.ModuleVersion)" 2>&1
+            if ($LASTEXITCODE -ne 0) {
+                throw "Build failed:`n$buildOutput"
+            }
         }
     }
     finally {
@@ -58,7 +62,7 @@ task CopyArtifacts {
     if (-not (Test-Path $dllPath)) {
         throw "DLL not found at: $dllPath"
     }
-    Copy-Item -Path $dllPath -Destination $folders.OutputPath -Force
+    Copy-Item -LiteralPath $dllPath, $folders.WorkerPath -Destination $folders.OutputPath -Force -ErrorAction Stop
 
     # Copy PDB in Debug configuration
     if ($Configuration -eq 'Debug') {
@@ -129,6 +133,10 @@ task Package {
     $helpFile = Join-Path $folders.OutputPath 'en-US' 'TerminalSessions.dll-Help.xml'
     if (-not (Test-Path -LiteralPath $helpFile -PathType Leaf)) {
         throw 'Build TerminalSessions with generated help before packaging it.'
+    }
+    $worker = Join-Path $folders.OutputPath 'TerminalSessions.MessageWorker.exe'
+    if (-not (Test-Path -LiteralPath $worker -PathType Leaf)) {
+        throw 'Build TerminalSessions with its message worker before packaging it.'
     }
     Import-Module -Name Microsoft.PowerShell.PSResourceGet -RequiredVersion 1.3.1 -ErrorAction Stop
     $packagePath = Join-Path $PSScriptRoot 'artifacts' 'package'
