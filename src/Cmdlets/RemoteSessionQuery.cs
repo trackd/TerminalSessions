@@ -13,7 +13,7 @@ internal static class RemoteSessionQuery
     Convert.ToBase64String(File.ReadAllBytes(typeof(WtsNative).Assembly.Location)));
 
   private const string QueryScript = """
-    param([bool]$Detailed, [guid]$ModuleId, [string]$AssemblyPayload)
+    param([guid]$ModuleId, [string]$AssemblyPayload, [bool]$OnlineOnly, $State)
 
     if ($ExecutionContext.SessionState.LanguageMode -ne 'FullLanguage') {
         throw 'The PowerShell endpoint must allow FullLanguage to load the TerminalSessions query code.'
@@ -41,23 +41,18 @@ internal static class RemoteSessionQuery
 
     $native = $assembly.GetType('TerminalSessions.WtsNative', $true)
     $server = $native::WTS_CURRENT_SERVER_HANDLE
-    if ($Detailed) {
-        $sessions = $native::WTSEnumerateSessionsWithDetails($server, $env:COMPUTERNAME)
-    }
-    else {
-        $sessions = $native::WTSEnumerateSessionsExtra($server, $env:COMPUTERNAME)
-    }
+    $sessions = $native::WTSEnumerateSessionsWithDetails($server, $env:COMPUTERNAME, $OnlineOnly, $State)
 
     $sessions | Select-Object SessionId, SessionName, UserName, DomainName, ClientName, IdleTime, LogonTime,
         @{ Name = 'State'; Expression = { [int]$_.State } }
     """;
 
   private const string InvokeRemoteScript = """
-    param($ComputerName, $Credential, $Session, $Query, $Detailed, $ModuleId, $AssemblyPayload)
+    param($ComputerName, $Credential, $Session, $Query, $ModuleId, $AssemblyPayload, $OnlineOnly, $State)
 
     $remoteParameters = @{
         ScriptBlock  = $Query
-        ArgumentList = @($Detailed, $ModuleId, $AssemblyPayload)
+        ArgumentList = @($ModuleId, $AssemblyPayload, $OnlineOnly, $State)
         ErrorAction  = 'Stop'
     }
     if ($null -ne $Session) {
@@ -75,7 +70,8 @@ internal static class RemoteSessionQuery
     string computerName,
     PSCredential? credential,
     PSSession? session,
-    bool detailed)
+    bool onlineOnly,
+    WtsConnectState? state)
   {
     if (credential is not null && string.IsNullOrWhiteSpace(credential.UserName))
       throw new ArgumentException("Supply a credential with a user name.", nameof(credential));
@@ -84,7 +80,7 @@ internal static class RemoteSessionQuery
     var invoke = ScriptBlock.Create(InvokeRemoteScript);
 
     System.Collections.ObjectModel.Collection<PSObject> InvokeQuery(string? payload) =>
-      invocation.InvokeScript(true, invoke, null, computerName, credential, session, query, detailed, ModuleId, payload);
+      invocation.InvokeScript(true, invoke, null, computerName, credential, session, query, ModuleId, payload, onlineOnly, (int?)state);
 
     // One-off connections only get one invocation. Reused sessions ask for the DLL on a cache miss.
     var records = InvokeQuery(session is null ? AssemblyPayload.Value : null);
@@ -93,13 +89,11 @@ internal static class RemoteSessionQuery
 
     foreach (PSObject record in records)
     {
-      SessionInfo result = detailed
-        ? new SessionInfoExtra
-        {
-          IdleTime = Read<TimeSpan?>(record, nameof(SessionInfoExtra.IdleTime)),
-          LogonTime = Read<DateTime?>(record, nameof(SessionInfoExtra.LogonTime))
-        }
-        : new SessionInfo();
+      var result = new SessionInfo
+      {
+        IdleTime = Read<TimeSpan?>(record, nameof(SessionInfo.IdleTime)),
+        LogonTime = Read<DateTime?>(record, nameof(SessionInfo.LogonTime))
+      };
 
       // Keep the address the caller supplied so later cmdlets target the same host.
       result.ComputerName = computerName;

@@ -30,7 +30,7 @@ Get-TerminalSession -Session <PSSession> [-Detailed] [-OnlineOnly] [-State <WtsC
 ## DESCRIPTION
 
 The Get-TerminalSession cmdlet retrieves all active and disconnected sessions on one or more Windows Terminal Services hosts.
-It uses the WTSEnumerateSessionsExW API to query session information including session ID, state, user name, domain, and client information.
+It uses the WTSEnumerateSessionsExW API to query session information including session ID, state, user name, domain, client information, idle time, and logon time when available.
 
 Credential opens a temporary PowerShell connection and runs a local WTS query on the target.
 Session runs the same query through an existing PSSession, which remains open for later calls.
@@ -56,15 +56,7 @@ PS C:\> Get-TerminalSession -ComputerName "Server01", "Server02"
 
 This command retrieves sessions from two remote computers named Server01 and Server02.  
 
-### Example 3: Get sessions with detailed information
-
-```powershell
-PS C:\> Get-TerminalSession -Detailed
-```
-
-This command retrieves all sessions on the local computer with additional details including idle time and logon time.  
-
-### Example 4: Get sessions from pipeline
+### Example 3: Get sessions from pipeline
 
 ```powershell
 PS C:\> "Server01", "Server02", "Server03" | Get-TerminalSession
@@ -72,7 +64,7 @@ PS C:\> "Server01", "Server02", "Server03" | Get-TerminalSession
 
 This command retrieves sessions from multiple computers passed through the pipeline.  
 
-### Example 5: Filter disconnected sessions
+### Example 4: Filter disconnected sessions
 
 ```powershell
 PS C:\> Get-TerminalSession -State Disconnected
@@ -80,22 +72,22 @@ PS C:\> Get-TerminalSession -State Disconnected
 
 This command retrieves all disconnected sessions on the local computer.
 
-### Example 6: Query a remote host with alternate credentials
+### Example 5: Query a remote host with alternate credentials
 
 ```powershell
 PS C:\> $credential = Get-Credential
-PS C:\> Get-TerminalSession -ComputerName Server01 -Credential $credential -Detailed
+PS C:\> Get-TerminalSession -ComputerName Server01 -Credential $credential
 ```
 
 This runs the query on Server01 through PowerShell remoting and returns detailed session objects.
 
-### Example 7: Run two queries through the same PSSession
+### Example 6: Run two queries through the same PSSession
 
 ```powershell
 $credential = Get-Credential
 $session = New-PSSession -ComputerName Server01 -Credential $credential -ErrorAction Stop
 try {
-    Get-TerminalSession -Session $session -Detailed
+    Get-TerminalSession -Session $session
     Get-TerminalSession -Session $session -State Active
 }
 finally {
@@ -143,8 +135,7 @@ Accept wildcard characters: False
 
 ### -Detailed
 
-When specified, retrieves additional session details including idle time and logon time.
-This provides more comprehensive information about each session but may take slightly longer to execute.
+Accepted for compatibility. Session details are always included, regardless of the switch value.
 
 ```yaml
 Type: SwitchParameter
@@ -211,8 +202,6 @@ Accept wildcard characters: False
 ### System.String[]
 
 ## OUTPUTS
-
-### TerminalSessions.SessionInfoExtra
 
 ### TerminalSessions.SessionInfo
 

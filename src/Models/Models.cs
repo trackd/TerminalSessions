@@ -14,14 +14,6 @@ public class SessionInfo
   public string ComputerName { get; set; } = string.Empty;
   public string? ClientName { get; set; }
 
-  public override string ToString()
-  {
-    return $"{ComputerName}: {UserName} (SessionId: {SessionId}, SessionName: {SessionName}, State: {State})";
-  }
-}
-
-public class SessionInfoExtra : SessionInfo
-{
   public TimeSpan? IdleTime { get; set; }
   public DateTime? LogonTime { get; set; }
 

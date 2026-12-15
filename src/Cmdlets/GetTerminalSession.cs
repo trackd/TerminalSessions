@@ -1,5 +1,4 @@
 using System;
-using System.Linq;
 using System.Management.Automation;
 using System.Management.Automation.Runspaces;
 
@@ -10,7 +9,7 @@ namespace TerminalSessions.Cmdlets;
 /// </summary>
 [Cmdlet(VerbsCommon.Get, "TerminalSession", DefaultParameterSetName = "ByComputerName")]
 [Alias("Get-WTSSession", "gts")]
-[OutputType(typeof(SessionInfo), typeof(SessionInfoExtra))]
+[OutputType(typeof(SessionInfo))]
 public class GetTerminalSession : PSCmdlet
 {
   /// <summary>
@@ -21,7 +20,7 @@ public class GetTerminalSession : PSCmdlet
   public string[] ComputerName { get; set; } = [Environment.MachineName];
 
   /// <summary>
-  /// <para type="description">If set, retrieves additional details about each session such as idle time and logon time.</para>
+  /// <para type="description">Accepted for compatibility. Session details are always included.</para>
   /// </summary>
   [Parameter]
   [Alias("Details")]
@@ -71,11 +70,7 @@ public class GetTerminalSession : PSCmdlet
     {
       IEnumerable<SessionInfo> sessions = Credential is null && Session is null
         ? QueryWtsSessions(computerName)
-        : RemoteSessionQuery.GetSessions(InvokeCommand, computerName, Credential, Session, Detailed.IsPresent);
-      if (OnlineOnly.IsPresent)
-        sessions = sessions.Where(session => session.State != WtsConnectState.Disconnected);
-      if (State is WtsConnectState state)
-        sessions = sessions.Where(session => session.State == state);
+        : RemoteSessionQuery.GetSessions(InvokeCommand, computerName, Credential, Session, OnlineOnly.IsPresent, State);
 
       WriteObject(sessions, true);
     }
@@ -94,9 +89,7 @@ public class GetTerminalSession : PSCmdlet
     IntPtr server = WtsNative.WTSOpenServerEx(computerName);
     try
     {
-      return Detailed.IsPresent
-        ? WtsNative.WTSEnumerateSessionsWithDetails(server, computerName)
-        : WtsNative.WTSEnumerateSessionsExtra(server, computerName);
+      return WtsNative.WTSEnumerateSessionsWithDetails(server, computerName, OnlineOnly.IsPresent, State);
     }
     finally
     {

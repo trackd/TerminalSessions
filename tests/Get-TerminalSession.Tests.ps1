@@ -26,14 +26,21 @@ Describe 'Get-TerminalSession basic enumeration' {
         ($sessions | Where-Object { $_.State -in 'Active', 'Disconnected' }).Count | Should -BeGreaterThan 0
     }
 
-    It 'Supports -Detailed returning IdleTime or LogonTime for some sessions' {
+    It 'returns detailed sessions with <Case>' -TestCases @(
+        @{ Case = 'no switch'; Options = @{} }
+        @{ Case = '-Detailed'; Options = @{ Detailed = $true } }
+        @{ Case = '-Detailed:$false'; Options = @{ Detailed = $false } }
+        @{ Case = '-Details'; Options = @{ Details = $true } }
+    ) {
+        param($Options)
+
         if ($localSessions.Count -eq 0) {
             Set-ItResult -Skipped -Because 'No interactive user sessions are available'
             return
         }
-        $detailed = Get-TerminalSession -Detailed
-        $detailed | Should -Not -BeNullOrEmpty
-        ($detailed | Where-Object { $_.PSObject.Properties.Name -contains 'IdleTime' }).Count | Should -BeGreaterThan 0
+
+        $session = Get-TerminalSession @Options -ErrorAction Stop | Select-Object -First 1
+        $session | Should -BeOfType ([TerminalSessions.SessionInfo])
     }
 
     It 'Pipeline stop with Select-Object -First does not error' {

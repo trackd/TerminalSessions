@@ -77,169 +77,81 @@ public static class WtsNative
   /// <exception cref="Win32Exception">Thrown when enumeration fails</exception>
   /// <exception cref="InvalidOperationException">Thrown when unexpected API level is returned</exception>
   public static SessionInfo[] WTSEnumerateSessionsExtra(IntPtr serverHandle, string serverName)
+    => EnumerateSessions(serverHandle, serverName, includeTiming: false, onlineOnly: false, state: null);
+
+  /// <summary>Enumerates user sessions with idle and logon times.</summary>
+  public static SessionInfo[] WTSEnumerateSessionsWithDetails(IntPtr serverHandle, string serverName)
+    => WTSEnumerateSessionsWithDetails(serverHandle, serverName, onlineOnly: false, state: null);
+
+  /// <summary>Enumerates matching user sessions with idle and logon times.</summary>
+  public static SessionInfo[] WTSEnumerateSessionsWithDetails(
+    IntPtr serverHandle, string serverName, bool onlineOnly, WtsConnectState? state)
+    => EnumerateSessions(serverHandle, serverName, includeTiming: true, onlineOnly, state);
+
+  private static SessionInfo[] EnumerateSessions(
+    IntPtr serverHandle, string serverName, bool includeTiming, bool onlineOnly, WtsConnectState? state)
   {
     int level = 1;
-
     if (!WtsInterop.WTSEnumerateSessionsExW(serverHandle, ref level, 0, out IntPtr rawInfo, out int count))
-    {
       throw new Win32Exception(Marshal.GetLastWin32Error());
-    }
-
-    if (level != 1)
-    {
-      throw new InvalidOperationException($"Expected level 1 but got level {level}");
-    }
-
-    if (rawInfo == IntPtr.Zero)
-    {
-      return [];
-    }
 
     try
     {
+      if (level != 1)
+        throw new InvalidOperationException($"Expected level 1 but got level {level}.");
+      if (rawInfo == IntPtr.Zero)
+        return [];
+
       List<SessionInfo> sessions = new(count);
       int structSize = Marshal.SizeOf<WtsStructures.WTS_SESSION_INFO_1W>();
-      IntPtr currentOffset = rawInfo;
+      IntPtr current = rawInfo;
 
-      for (int i = 0; i < count; i++)
+      for (int i = 0; i < count; i++, current = IntPtr.Add(current, structSize))
       {
-        WtsStructures.WTS_SESSION_INFO_1W info = Marshal.PtrToStructure<WtsStructures.WTS_SESSION_INFO_1W>(currentOffset);
-
-        // Skip sessions without a user
-        if (info.pUserName is null)
-        {
-          currentOffset = IntPtr.Add(currentOffset, structSize);
+        var info = Marshal.PtrToStructure<WtsStructures.WTS_SESSION_INFO_1W>(current);
+        if (info.pUserName is null ||
+            (onlineOnly && info.State == WtsConnectState.Disconnected) ||
+            (state.HasValue && info.State != state.Value))
           continue;
-        }
 
-        // Only query client name for remote, connected sessions
-        string? clientName = null;
-        if (WtsHelpers.ShouldQueryClientName(info.State, info.pSessionName))
+        var session = new SessionInfo
         {
-          clientName = QuerySessionInfoString(serverHandle, info.SessionId, WTS_INFO_CLASS.WTSClientName);
-        }
-
-        sessions.Add(new SessionInfo {
           SessionId = info.SessionId,
           State = info.State,
           SessionName = info.pSessionName ?? string.Empty,
           UserName = info.pUserName,
           DomainName = info.pDomainName ?? string.Empty,
-          ComputerName = serverName,
-          ClientName = clientName,
-        });
+          ComputerName = serverName
+        };
 
-        currentOffset = IntPtr.Add(currentOffset, structSize);
-      }
-
-      return [.. sessions];
-    }
-    finally
-    {
-      if (rawInfo != IntPtr.Zero)
-      {
-        WtsInterop.WTSFreeMemoryExW((int)WTS_TYPE_CLASS.WTSTypeSessionInfoLevel1, rawInfo, count);
-      }
-    }
-  }
-
-  /// <summary>
-  /// Enumerates terminal services sessions with extended details including idle time and logon time
-  /// </summary>
-  /// <param name="serverHandle">Handle to the terminal server</param>
-  /// <param name="serverName">Name of the server for result population</param>
-  /// <returns>Array of SessionInfoExtra objects with additional timing information</returns>
-  /// <exception cref="Win32Exception">Thrown when enumeration fails</exception>
-  /// <exception cref="InvalidOperationException">Thrown when unexpected API level is returned</exception>
-  public static SessionInfoExtra[] WTSEnumerateSessionsWithDetails(IntPtr serverHandle, string serverName)
-  {
-    int level = 1;
-
-    if (!WtsInterop.WTSEnumerateSessionsExW(serverHandle, ref level, 0, out IntPtr rawInfo, out int count))
-    {
-      throw new Win32Exception(Marshal.GetLastWin32Error());
-    }
-
-    if (level != 1)
-    {
-      throw new InvalidOperationException($"Expected level 1 but got level {level}");
-    }
-
-    if (rawInfo == IntPtr.Zero)
-    {
-      return [];
-    }
-
-    try
-    {
-      List<SessionInfoExtra> sessions = new(count);
-      int structSize = Marshal.SizeOf<WtsStructures.WTS_SESSION_INFO_1W>();
-      IntPtr currentOffset = rawInfo;
-
-      for (int i = 0; i < count; i++)
-      {
-        WtsStructures.WTS_SESSION_INFO_1W info = Marshal.PtrToStructure<WtsStructures.WTS_SESSION_INFO_1W>(currentOffset);
-
-        // Skip sessions without a user
-        if (info.pUserName is null)
+        if (includeTiming)
         {
-          currentOffset = IntPtr.Add(currentOffset, structSize);
-          continue;
-        }
-
-        string? clientName = null;
-        TimeSpan? idleTime = null;
-        DateTime? logonTime = null;
-
-        // Attempt to get extended session information
-        try
-        {
-          WTSInfo? wtsInfo = WTSQueryWTSINFO(serverHandle, info.SessionId);
-          if (wtsInfo is not null)
+          try
           {
-            logonTime = wtsInfo.LogonTime;
-
-            // Calculate idle time from last input
-            if (wtsInfo.LastInputTime.HasValue && wtsInfo.CurrentTime.HasValue)
-            {
-              idleTime = wtsInfo.CurrentTime.Value - wtsInfo.LastInputTime.Value;
-            }
+            var timing = QueryRawSessionInfo(serverHandle, info.SessionId);
+            session.LogonTime = WtsHelpers.ConvertFileTimeToLocal(timing.LogonTimeUTC);
+            DateTime? lastInput = WtsHelpers.ConvertFileTimeToLocal(timing.LastInputTimeUTC);
+            DateTime? currentTime = WtsHelpers.ConvertFileTimeToLocal(timing.CurrentTimeUTC);
+            session.IdleTime = currentTime - lastInput;
+          }
+          catch (Exception error) when (error is Win32Exception or InvalidOperationException)
+          {
+            // The session may have ended since enumeration.
           }
         }
-        catch
-        {
-          // Silently ignore errors querying extended info (session may have ended)
-        }
 
-        // Only query client name for remote, connected sessions
         if (WtsHelpers.ShouldQueryClientName(info.State, info.pSessionName))
-        {
-          clientName = QuerySessionInfoString(serverHandle, info.SessionId, WTS_INFO_CLASS.WTSClientName);
-        }
+          session.ClientName = QuerySessionInfoString(serverHandle, info.SessionId, WTS_INFO_CLASS.WTSClientName);
 
-        sessions.Add(new SessionInfoExtra {
-          SessionId = info.SessionId,
-          State = info.State,
-          SessionName = info.pSessionName ?? string.Empty,
-          UserName = info.pUserName,
-          DomainName = info.pDomainName ?? string.Empty,
-          ComputerName = serverName,
-          ClientName = clientName,
-          IdleTime = idleTime,
-          LogonTime = logonTime,
-        });
-
-        currentOffset = IntPtr.Add(currentOffset, structSize);
+        sessions.Add(session);
       }
 
-      return [.. sessions];
+      return sessions.ToArray();
     }
     finally
     {
       if (rawInfo != IntPtr.Zero)
-      {
         WtsInterop.WTSFreeMemoryExW((int)WTS_TYPE_CLASS.WTSTypeSessionInfoLevel1, rawInfo, count);
-      }
     }
   }
 
@@ -309,6 +221,29 @@ public static class WtsNative
   /// <returns>WTSInfo object with detailed session information, or null if query fails</returns>
   public static WTSInfo? WTSQueryWTSINFO(IntPtr hServer, uint sessionId)
   {
+    var rawInfo = QueryRawSessionInfo(hServer, sessionId);
+    return new WTSInfo {
+      State = rawInfo.State,
+      SessionId = rawInfo.SessionId,
+      IncomingBytes = rawInfo.IncomingBytes,
+      OutgoingBytes = rawInfo.OutgoingBytes,
+      IncomingFrames = rawInfo.IncomingFrames,
+      OutgoingFrames = rawInfo.OutgoingFrames,
+      IncomingCompressedBytes = rawInfo.IncomingCompressedBytes,
+      OutgoingCompressedBy = rawInfo.OutgoingCompressedBytes,
+      WinStationName = rawInfo.WinStationName,
+      Domain = rawInfo.Domain,
+      UserName = rawInfo.UserName,
+      ConnectTime = WtsHelpers.ConvertFileTimeToLocal(rawInfo.ConnectTimeUTC),
+      DisconnectTime = rawInfo.State == WtsConnectState.Disconnected ? WtsHelpers.ConvertFileTimeToLocal(rawInfo.DisconnectTimeUTC) : null,
+      LastInputTime = WtsHelpers.ConvertFileTimeToLocal(rawInfo.LastInputTimeUTC),
+      LogonTime = WtsHelpers.ConvertFileTimeToLocal(rawInfo.LogonTimeUTC),
+      CurrentTime = WtsHelpers.ConvertFileTimeToLocal(rawInfo.CurrentTimeUTC),
+    };
+  }
+
+  private static WtsStructures.WTSINFOW QueryRawSessionInfo(IntPtr hServer, uint sessionId)
+  {
     IntPtr buffer = IntPtr.Zero;
 
     try
@@ -321,26 +256,8 @@ public static class WtsNative
       if (buffer == IntPtr.Zero || bytesReturned < Marshal.SizeOf<WtsStructures.WTSINFOW>())
         throw new InvalidOperationException("WTS returned an incomplete WTSINFOW buffer.");
 
-      WtsStructures.WTSINFOW rawInfo = Marshal.PtrToStructure<WtsStructures.WTSINFOW>(buffer);
+      return Marshal.PtrToStructure<WtsStructures.WTSINFOW>(buffer);
 
-      return new WTSInfo {
-        State = rawInfo.State,
-        SessionId = rawInfo.SessionId,
-        IncomingBytes = rawInfo.IncomingBytes,
-        OutgoingBytes = rawInfo.OutgoingBytes,
-        IncomingFrames = rawInfo.IncomingFrames,
-        OutgoingFrames = rawInfo.OutgoingFrames,
-        IncomingCompressedBytes = rawInfo.IncomingCompressedBytes,
-        OutgoingCompressedBy = rawInfo.OutgoingCompressedBytes,
-        WinStationName = rawInfo.WinStationName,
-        Domain = rawInfo.Domain,
-        UserName = rawInfo.UserName,
-        ConnectTime = WtsHelpers.ConvertFileTimeToLocal(rawInfo.ConnectTimeUTC),
-        DisconnectTime = rawInfo.State == WtsConnectState.Disconnected ? WtsHelpers.ConvertFileTimeToLocal(rawInfo.DisconnectTimeUTC) : null,
-        LastInputTime = WtsHelpers.ConvertFileTimeToLocal(rawInfo.LastInputTimeUTC),
-        LogonTime = WtsHelpers.ConvertFileTimeToLocal(rawInfo.LogonTimeUTC),
-        CurrentTime = WtsHelpers.ConvertFileTimeToLocal(rawInfo.CurrentTimeUTC),
-      };
     }
     finally
     {

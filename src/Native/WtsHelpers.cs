@@ -96,7 +96,7 @@ internal static class WtsHelpers
   /// <param name="state">The connection state of the session.</param>
   /// <param name="sessionName">The name of the session.</param>
   /// <returns><c>true</c> if the client name should be queried; otherwise, <c>false</c>.</returns>
-  internal static bool ShouldQueryClientName(WtsConnectState state, string sessionName)
+  internal static bool ShouldQueryClientName(WtsConnectState state, string? sessionName)
   {
     return state != WtsConnectState.Disconnected && sessionName != "console";
   }
