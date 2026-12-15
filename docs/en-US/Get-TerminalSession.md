@@ -16,14 +16,14 @@ Enumerates sessions on Windows Terminal Services hosts.
 ### ByComputerName (Default)
 
 ```
-Get-TerminalSession [[-ComputerName] <String[]>] [-Detailed] [-OnlineOnly] [-State <WtsConnectState>]
+Get-TerminalSession [[-ComputerName] <String[]>] [-Detailed] [-Simple] [-OnlineOnly] [-State <WtsConnectState>]
  [-Credential <PSCredential>] [<CommonParameters>]
 ```
 
 ### BySession
 
 ```
-Get-TerminalSession -Session <PSSession> [-Detailed] [-OnlineOnly] [-State <WtsConnectState>]
+Get-TerminalSession -Session <PSSession> [-Detailed] [-Simple] [-OnlineOnly] [-State <WtsConnectState>]
  [<CommonParameters>]
 ```
 
@@ -135,7 +135,7 @@ Accept wildcard characters: False
 
 ### -Detailed
 
-Accepted for compatibility. Session details are always included, regardless of the switch value.
+Accepted for compatibility. Idle and logon times are included by default. Use Simple to skip them.
 
 ```yaml
 Type: SwitchParameter
@@ -175,6 +175,22 @@ Parameter Sets: BySession
 Aliases:
 
 Required: True
+Position: Named
+Default value: None
+Accept pipeline input: False
+Accept wildcard characters: False
+```
+
+### -Simple
+
+Skips the per-session query for idle and logon times. The cmdlet still returns SessionInfo objects with client names when available. IdleTime and LogonTime are null.
+
+```yaml
+Type: SwitchParameter
+Parameter Sets: (All)
+Aliases:
+
+Required: False
 Position: Named
 Default value: None
 Accept pipeline input: False

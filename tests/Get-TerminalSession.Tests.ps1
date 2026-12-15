@@ -43,6 +43,20 @@ Describe 'Get-TerminalSession basic enumeration' {
         $session | Should -BeOfType ([TerminalSessions.SessionInfo])
     }
 
+    It 'keeps the session type and omits timing with -Simple' {
+        if ($localSessions.Count -eq 0) {
+            Set-ItResult -Skipped -Because 'No interactive user sessions are available'
+            return
+        }
+
+        $state = $localSessions[0].State
+        $session = Get-TerminalSession -Simple -Detailed -State $state -ErrorAction Stop | Select-Object -First 1
+        $session | Should -BeOfType ([TerminalSessions.SessionInfo])
+        $session.State | Should -Be $state
+        $session.IdleTime | Should -BeNullOrEmpty
+        $session.LogonTime | Should -BeNullOrEmpty
+    }
+
     It 'Pipeline stop with Select-Object -First does not error' {
         if ($localSessions.Count -eq 0) {
             Set-ItResult -Skipped -Because 'No interactive user sessions are available'

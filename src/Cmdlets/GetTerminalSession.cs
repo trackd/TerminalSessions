@@ -26,6 +26,10 @@ public class GetTerminalSession : PSCmdlet
   [Alias("Details")]
   public SwitchParameter Detailed { get; set; }
 
+  /// <summary>Skips the per-session query for idle and logon times.</summary>
+  [Parameter]
+  public SwitchParameter Simple { get; set; }
+
   /// <summary>
   /// <para type="description">If set, filters out disconnected sessions.</para>
   /// </summary>
@@ -70,7 +74,7 @@ public class GetTerminalSession : PSCmdlet
     {
       IEnumerable<SessionInfo> sessions = Credential is null && Session is null
         ? QueryWtsSessions(computerName)
-        : RemoteSessionQuery.GetSessions(InvokeCommand, computerName, Credential, Session, OnlineOnly.IsPresent, State);
+        : RemoteSessionQuery.GetSessions(InvokeCommand, computerName, Credential, Session, Simple.IsPresent, OnlineOnly.IsPresent, State);
 
       WriteObject(sessions, true);
     }
@@ -89,7 +93,9 @@ public class GetTerminalSession : PSCmdlet
     IntPtr server = WtsNative.WTSOpenServerEx(computerName);
     try
     {
-      return WtsNative.WTSEnumerateSessionsWithDetails(server, computerName, OnlineOnly.IsPresent, State);
+      return Simple.IsPresent
+        ? WtsNative.WTSEnumerateSessionsExtra(server, computerName, OnlineOnly.IsPresent, State)
+        : WtsNative.WTSEnumerateSessionsWithDetails(server, computerName, OnlineOnly.IsPresent, State);
     }
     finally
     {

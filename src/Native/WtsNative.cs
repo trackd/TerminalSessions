@@ -77,7 +77,12 @@ public static class WtsNative
   /// <exception cref="Win32Exception">Thrown when enumeration fails</exception>
   /// <exception cref="InvalidOperationException">Thrown when unexpected API level is returned</exception>
   public static SessionInfo[] WTSEnumerateSessionsExtra(IntPtr serverHandle, string serverName)
-    => EnumerateSessions(serverHandle, serverName, includeTiming: false, onlineOnly: false, state: null);
+    => WTSEnumerateSessionsExtra(serverHandle, serverName, onlineOnly: false, state: null);
+
+  /// <summary>Enumerates matching user sessions without idle and logon times.</summary>
+  public static SessionInfo[] WTSEnumerateSessionsExtra(
+    IntPtr serverHandle, string serverName, bool onlineOnly, WtsConnectState? state)
+    => EnumerateSessions(serverHandle, serverName, includeTiming: false, onlineOnly, state);
 
   /// <summary>Enumerates user sessions with idle and logon times.</summary>
   public static SessionInfo[] WTSEnumerateSessionsWithDetails(IntPtr serverHandle, string serverName)

@@ -13,7 +13,7 @@ internal static class RemoteSessionQuery
     File.ReadAllBytes(typeof(WtsNative).Assembly.Location));
 
   private const string QueryScript = """
-    param([guid]$ModuleId, [byte[]]$AssemblyBytes, [bool]$OnlineOnly, $State)
+    param([guid]$ModuleId, [byte[]]$AssemblyBytes, [bool]$Simple, [bool]$OnlineOnly, $State)
 
     if ($ExecutionContext.SessionState.LanguageMode -ne 'FullLanguage') {
         throw 'The PowerShell endpoint must allow FullLanguage to load the TerminalSessions query code.'
@@ -41,18 +41,23 @@ internal static class RemoteSessionQuery
 
     $native = $assembly.GetType('TerminalSessions.WtsNative', $true)
     $server = $native::WTS_CURRENT_SERVER_HANDLE
-    $sessions = $native::WTSEnumerateSessionsWithDetails($server, $env:COMPUTERNAME, $OnlineOnly, $State)
+    $sessions = if ($Simple) {
+        $native::WTSEnumerateSessionsExtra($server, $env:COMPUTERNAME, $OnlineOnly, $State)
+    }
+    else {
+        $native::WTSEnumerateSessionsWithDetails($server, $env:COMPUTERNAME, $OnlineOnly, $State)
+    }
 
     $sessions | Select-Object SessionId, SessionName, UserName, DomainName, ClientName, IdleTime, LogonTime,
         @{ Name = 'State'; Expression = { [int]$_.State } }
     """;
 
   private const string InvokeRemoteScript = """
-    param($ComputerName, $Credential, $Session, $Query, $ModuleId, $AssemblyBytes, $OnlineOnly, $State)
+    param($ComputerName, $Credential, $Session, $Query, $ModuleId, $AssemblyBytes, $Simple, $OnlineOnly, $State)
 
     $remoteParameters = @{
         ScriptBlock  = $Query
-        ArgumentList = @($ModuleId, $AssemblyBytes, $OnlineOnly, $State)
+        ArgumentList = @($ModuleId, $AssemblyBytes, $Simple, $OnlineOnly, $State)
         ErrorAction  = 'Stop'
     }
     if ($null -ne $Session) {
@@ -70,6 +75,7 @@ internal static class RemoteSessionQuery
     string computerName,
     PSCredential? credential,
     PSSession? session,
+    bool simple,
     bool onlineOnly,
     WtsConnectState? state)
   {
@@ -80,7 +86,7 @@ internal static class RemoteSessionQuery
     var invoke = ScriptBlock.Create(InvokeRemoteScript);
 
     System.Collections.ObjectModel.Collection<PSObject> InvokeQuery(byte[]? assemblyBytes) =>
-      invocation.InvokeScript(true, invoke, null, computerName, credential, session, query, ModuleId, assemblyBytes, onlineOnly, (int?)state);
+      invocation.InvokeScript(true, invoke, null, computerName, credential, session, query, ModuleId, assemblyBytes, simple, onlineOnly, (int?)state);
 
     // One-off connections only get one invocation. Reused sessions ask for the DLL on a cache miss.
     var records = InvokeQuery(session is null ? AssemblyBytes.Value : null);
