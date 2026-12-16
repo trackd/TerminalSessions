@@ -97,16 +97,24 @@ public class GetTerminalSession : WtsCmdlet {
 
   private void WriteSessions(string computerName) {
     try {
-      if (IsVerboseEnabled)
+      bool verbose = IsVerboseEnabled;
+      if (verbose)
         WriteVerbose($"Querying {(Simple.IsPresent ? "basic" : "detailed")} sessions on '{computerName}' via {(IsRemote ? "PowerShell remoting" : "direct WTS")}.");
 
       int state = State.HasValue ? (int)State.Value : -1;
-      IEnumerable<SessionInfo> sessions = IsRemote
-        ? QueryRemoteSessions(computerName, state)
-        : WtsEndpoint.GetSessions(computerName, Simple.IsPresent, OnlineOnly.IsPresent, state, Parallel.IsPresent);
+      bool reportFailures = verbose && !Simple.IsPresent;
+      IEnumerable<object> records = IsRemote
+        ? QueryRemoteSessions(computerName, state, reportFailures)
+        : reportFailures
+          ? WtsEndpoint.GetSessionsWithFailures(computerName, OnlineOnly.IsPresent, state, Parallel.IsPresent)
+          : WtsEndpoint.GetSessions(computerName, Simple.IsPresent, OnlineOnly.IsPresent, state, Parallel.IsPresent);
 
-      foreach (SessionInfo session in sessions)
-        WriteObject(session);
+      foreach (object record in records) {
+        if (record is string failure)
+          WriteVerbose($"'{computerName}': {failure}");
+        else
+          WriteObject(record);
+      }
     }
     catch (OperationCanceledException) when (StopToken.IsCancellationRequested) {
       throw new PipelineStoppedException();
@@ -119,14 +127,20 @@ public class GetTerminalSession : WtsCmdlet {
     }
   }
 
-  private IEnumerable<SessionInfo> QueryRemoteSessions(string computerName, int state) {
+  private IEnumerable<object> QueryRemoteSessions(string computerName, int state, bool reportFailures) {
     var arguments = new Hashtable {
       ["Simple"] = Simple.IsPresent,
       ["OnlineOnly"] = OnlineOnly.IsPresent,
-      ["State"] = state
+      ["State"] = state,
+      ["ReportFailures"] = reportFailures
     };
     var records = GetRemoteTarget(computerName).Invoke("Sessions", arguments, RemoteWtsTarget.DefaultTimeoutSeconds, StopToken);
     foreach (PSObject record in records) {
+      if (record.BaseObject is string failure) {
+        yield return failure;
+        continue;
+      }
+
       SessionInfo session = Simple.IsPresent
         ? RemoteWtsTarget.Rehydrate<SessionInfo>(record)
         : RemoteWtsTarget.Rehydrate<SessionInfoExtra>(record);

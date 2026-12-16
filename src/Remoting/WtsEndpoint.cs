@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.ComponentModel;
 using System.Threading.Tasks;
 
@@ -18,12 +19,23 @@ public static class WtsEndpoint {
     => GetSessions(computerName, simple, onlineOnly, state, parallel: false);
 
   /// <summary>Enumerates user sessions and optionally runs detailed lookups concurrently.</summary>
-  public static SessionInfo[] GetSessions(string? computerName, bool simple, bool onlineOnly, int state, bool parallel) {
+  public static SessionInfo[] GetSessions(string? computerName, bool simple, bool onlineOnly, int state, bool parallel)
+    => GetSessions(computerName, simple, onlineOnly, state, parallel, reportFailure: null);
+
+  /// <summary>Returns session rows and any failed lookup messages.</summary>
+  public static object[] GetSessionsWithFailures(string? computerName, bool onlineOnly, int state, bool parallel) {
+    var failures = new ConcurrentQueue<string>();
+    var sessions = GetSessions(computerName, simple: false, onlineOnly, state, parallel, failures.Enqueue);
+    return failures.Cast<object>().Concat(sessions).ToArray();
+  }
+
+  private static SessionInfo[] GetSessions(
+    string? computerName, bool simple, bool onlineOnly, int state, bool parallel, Action<string>? reportFailure) {
     WtsConnectState? filter = state < 0 ? null : (WtsConnectState)state;
     string label = string.IsNullOrEmpty(computerName) ? Environment.MachineName : computerName!;
     return UseServer<SessionInfo[]>(computerName, server => simple
       ? WtsNative.EnumerateSessions<SessionInfo>(server, label, onlineOnly, filter, includeDetails: false)
-      : WtsNative.EnumerateSessions<SessionInfoExtra>(server, label, onlineOnly, filter, parallel));
+      : WtsNative.EnumerateSessions<SessionInfoExtra>(server, label, onlineOnly, filter, parallel, reportFailure: reportFailure));
   }
 
   /// <summary>Returns one <see cref="WTSInfo"/> or <see cref="WtsError"/> per session, in input order.</summary>
