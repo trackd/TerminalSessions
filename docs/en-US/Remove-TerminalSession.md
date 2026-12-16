@@ -1,7 +1,7 @@
 ---
 external help file: TerminalSessions.dll-Help.xml
 Module Name: TerminalSessions
-online version: https://github.com/trackd/TerminalSessions/blob/main/docs/en-US/Remove-TerminalSession.md
+online version: https://x64.se/TerminalSessions/cmdlets/remove-terminalsession/
 schema: 2.0.0
 ---
 
@@ -16,15 +16,15 @@ Removes (logs off) a session from a Windows host.
 ### BySessionInfo (Default)
 
 ```
-Remove-TerminalSession -SessionInfo <SessionInfo> [-WaitForLogoff] [-ProgressAction <ActionPreference>]
- [-WhatIf] [-Confirm] [<CommonParameters>]
+Remove-TerminalSession -SessionInfo <SessionInfo> [-WaitForLogoff] [-Force] [-PassThru]
+ [-Credential <PSCredential>] [-ConfigurationName <String>] [-Session <PSSession>] [<CommonParameters>]
 ```
 
 ### ByManual
 
 ```
-Remove-TerminalSession -ComputerName <String> -SessionId <UInt32> [-WaitForLogoff]
- [-ProgressAction <ActionPreference>] [-WhatIf] [-Confirm] [<CommonParameters>]
+Remove-TerminalSession [-ComputerName <String>] -SessionId <UInt32> [-WaitForLogoff] [-Force] [-PassThru]
+ [-Credential <PSCredential>] [-ConfigurationName <String>] [-Session <PSSession>] [<CommonParameters>]
 ```
 
 ## DESCRIPTION
@@ -33,6 +33,9 @@ The Remove-TerminalSession cmdlet logs off a user session on a Windows Terminal 
 This cmdlet supports ShouldProcess, so it will prompt for confirmation before logging off sessions.
 The confirmation impact is set to High due to the disruptive nature of logging off users.
 
+Without Credential or Session, the cmdlet calls the WTS API directly as the current user.
+With either, every WTS call runs inside a PowerShell remoting session on the target, so it uses that session's identity.
+The endpoint must allow FullLanguage. TerminalSessions loads its own binary into the remote process from memory on first use.
 ## EXAMPLES
 
 ### Example 1: Log off a specific session
@@ -87,21 +90,21 @@ Type: String
 Parameter Sets: ByManual
 Aliases:
 
-Required: True
+Required: False
 Position: Named
 Default value: None
 Accept pipeline input: True (ByPropertyName)
 Accept wildcard characters: False
 ```
 
-### -Confirm
+### -PassThru
 
-Prompts you for confirmation before running the cmdlet.
+Returns a result with the computer, session ID, user, domain, and success flag.
 
 ```yaml
 Type: SwitchParameter
 Parameter Sets: (All)
-Aliases: cf
+Aliases:
 
 Required: False
 Position: Named
@@ -110,6 +113,75 @@ Accept pipeline input: False
 Accept wildcard characters: False
 ```
 
+### -Force
+
+Skips confirmation. A WhatIf preview still takes precedence.
+
+```yaml
+Type: SwitchParameter
+Parameter Sets: (All)
+Aliases:
+
+Required: False
+Position: Named
+Default value: None
+Accept pipeline input: False
+Accept wildcard characters: False
+```
+
+### -ConfigurationName
+
+The remoting endpoint for the temporary session that Credential opens, such as Microsoft.PowerShell or PowerShell.7.
+Requires Credential.
+
+```yaml
+Type: String
+Parameter Sets: (All)
+Aliases:
+
+Required: False
+Position: Named
+Default value: None
+Accept pipeline input: False
+Accept wildcard characters: False
+```
+
+### -Credential
+
+Runs the WTS calls through a temporary PowerShell remoting session to each computer that uses this credential.
+The cmdlet opens one session per computer and removes it when the command ends.
+Cannot be combined with Session.
+
+```yaml
+Type: PSCredential
+Parameter Sets: (All)
+Aliases:
+
+Required: False
+Position: Named
+Default value: None
+Accept pipeline input: False
+Accept wildcard characters: False
+```
+
+### -Session
+
+Runs the WTS calls through an existing PowerShell session. The session stays open.
+The first call loads TerminalSessions into the session, so later commands that reuse it skip that step.
+When ComputerName is omitted, the session's computer name labels the results.
+Cannot be combined with Credential.
+
+```yaml
+Type: PSSession
+Parameter Sets: (All)
+Aliases:
+
+Required: False
+Position: Named
+Default value: None
+Accept pipeline input: False
+Accept wildcard characters: False
+```
 ### -SessionId
 
 Specifies the session information object to log off.
@@ -163,27 +235,6 @@ Accept pipeline input: False
 Accept wildcard characters: False
 ```
 
-### -WhatIf
-
-Shows what would happen if the cmdlet runs.
-The cmdlet is not run.
-
-```yaml
-Type: SwitchParameter
-Parameter Sets: (All)
-Aliases: wi
-
-Required: False
-Position: Named
-Default value: None
-Accept pipeline input: False
-Accept wildcard characters: False
-```
-
-### CommonParameters
-
-This cmdlet supports the common parameters: -Debug, -ErrorAction, -ErrorVariable, -InformationAction, -InformationVariable, -OutVariable, -OutBuffer, -PipelineVariable, -Verbose, -WarningAction, and -WarningVariable. For more information, see [about_CommonParameters](http://go.microsoft.com/fwlink/?LinkID=113216).
-
 ## INPUTS
 
 ### TerminalSessions.SessionInfo
@@ -194,7 +245,9 @@ This cmdlet supports the common parameters: -Debug, -ErrorAction, -ErrorVariable
 
 ## OUTPUTS
 
-### System.Object
+### System.Boolean
+
+### TerminalSessions.RemoveSessionResult
 
 ## NOTES
 

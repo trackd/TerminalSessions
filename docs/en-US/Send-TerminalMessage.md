@@ -1,7 +1,7 @@
 ---
 external help file: TerminalSessions.dll-Help.xml
 Module Name: TerminalSessions
-online version: https://github.com/trackd/TerminalSessions/blob/main/docs/en-US/Send-TerminalMessage.md
+online version: https://x64.se/TerminalSessions/cmdlets/send-terminalmessage/
 schema: 2.0.0
 ---
 
@@ -13,25 +13,20 @@ Sends a popup message to a Windows Terminal Services session on a specified comp
 
 ## SYNTAX
 
-### SessionInfo (Default)
-
-```
-Send-TerminalMessage [-Title] <String> [-Body] <String> [-Type <MessageBoxType>] [-TimeoutSeconds <Int32>]
- [-ProgressAction <ActionPreference>] [<CommonParameters>]
-```
-
-### BySessionInfo
+### BySessionInfo (Default)
 
 ```
 Send-TerminalMessage -SessionInfo <SessionInfo> [-Title] <String> [-Body] <String> [-Type <MessageBoxType>]
- [-TimeoutSeconds <Int32>] [-ProgressAction <ActionPreference>] [<CommonParameters>]
+ [-TimeoutSeconds <Int32>]
+ [-Credential <PSCredential>] [-ConfigurationName <String>] [-Session <PSSession>] [<CommonParameters>]
 ```
 
 ### ByManual
 
 ```
-Send-TerminalMessage [-ComputerName] <String> [-SessionId] <UInt32> [-Title] <String> [-Body] <String>
- [-Type <MessageBoxType>] [-TimeoutSeconds <Int32>] [-ProgressAction <ActionPreference>] [<CommonParameters>]
+Send-TerminalMessage [[-ComputerName] <String>] [-SessionId] <UInt32> [-Title] <String> [-Body] <String>
+ [-Type <MessageBoxType>] [-TimeoutSeconds <Int32>]
+ [-Credential <PSCredential>] [-ConfigurationName <String>] [-Session <PSSession>] [<CommonParameters>]
 ```
 
 ## DESCRIPTION
@@ -39,8 +34,13 @@ Send-TerminalMessage [-ComputerName] <String> [-SessionId] <UInt32> [-Title] <St
 The Send-TerminalMessage cmdlet sends a popup message dialog to a user session on a local or remote Windows Terminal Services host.
 You can specify the target session either by computer name and session ID, or by passing a SessionInfo object from the pipeline.
 The dialog can be customized with a title, body, timeout, and button style.
-If a MessageBoxType is specified, the user's response is returned.
+By default, the cmdlet submits the message and returns without waiting for the user.
+Specify Type or TimeoutSeconds to wait for a response.
+Result order follows completion order and may differ from input order. The cmdlet sends up to 16 messages at the same time on background threads. With Credential or Session, it sends one request per computer, and the target sends that computer's messages in parallel. Stopping the pipeline cancels queued sends and returns without waiting for sends that are already running. A message Windows has already delivered stays visible until the recipient answers or the dialog times out.
 
+Without Credential or Session, the cmdlet calls the WTS API directly as the current user.
+With either, every WTS call runs inside a PowerShell remoting session on the target, so it uses that session's identity.
+The endpoint must allow FullLanguage. TerminalSessions loads its own binary into the remote process from memory on first use.
 ## EXAMPLES
 
 ### Example 1: Send a simple message to a session
@@ -89,13 +89,66 @@ Type: String
 Parameter Sets: ByManual
 Aliases:
 
-Required: True
+Required: False
 Position: 0
 Default value: None
 Accept pipeline input: True (ByPropertyName)
 Accept wildcard characters: False
 ```
 
+### -ConfigurationName
+
+The remoting endpoint for the temporary session that Credential opens, such as Microsoft.PowerShell or PowerShell.7.
+Requires Credential.
+
+```yaml
+Type: String
+Parameter Sets: (All)
+Aliases:
+
+Required: False
+Position: Named
+Default value: None
+Accept pipeline input: False
+Accept wildcard characters: False
+```
+
+### -Credential
+
+Runs the WTS calls through a temporary PowerShell remoting session to each computer that uses this credential.
+The cmdlet opens one session per computer and removes it when the command ends.
+Cannot be combined with Session.
+
+```yaml
+Type: PSCredential
+Parameter Sets: (All)
+Aliases:
+
+Required: False
+Position: Named
+Default value: None
+Accept pipeline input: False
+Accept wildcard characters: False
+```
+
+### -Session
+
+Runs the WTS calls through an existing PowerShell session. The session stays open.
+The first call loads TerminalSessions into the session, so later commands that reuse it skip that step.
+When ComputerName is omitted, the session's computer name labels the results.
+Cannot be combined with Credential.
+
+```yaml
+Type: PSSession
+Parameter Sets: (All)
+Aliases:
+
+Required: False
+Position: Named
+Default value: None
+Accept pipeline input: False
+Accept wildcard characters: False
+```
 ### -SessionId
 
 Specifies the session ID to receive the message.
@@ -133,7 +186,7 @@ Accept wildcard characters: False
 ### -TimeoutSeconds
 
 Timeout for the message (in seconds).
-Optional; defaults to 60 seconds.
+Sets the response wait from 1 to 300 seconds. The default is 60 seconds when a response is requested.
 
 ```yaml
 Type: Int32
@@ -181,10 +234,6 @@ Accept pipeline input: False
 Accept wildcard characters: False
 ```
 
-### CommonParameters
-
-This cmdlet supports the common parameters: -Debug, -ErrorAction, -ErrorVariable, -InformationAction, -InformationVariable, -OutVariable, -OutBuffer, -PipelineVariable, -Verbose, -WarningAction, and -WarningVariable. For more information, see [about_CommonParameters](http://go.microsoft.com/fwlink/?LinkID=113216).
-
 ## INPUTS
 
 ### TerminalSessions.SessionInfo
@@ -195,7 +244,12 @@ This cmdlet supports the common parameters: -Debug, -ErrorAction, -ErrorVariable
 
 ## OUTPUTS
 
-### System.Object
+### TerminalSessions.SendMessageResult
+
+Each result identifies the target computer and session. Check Success before using Response.
+NoWait indicates that Windows accepted the message without waiting for a reply.
+Timeout indicates that Windows displayed the dialog without receiving an answer before the timeout.
+On a native failure, Success is false, Response is empty, and Error and NativeErrorCode identify the failure.
 
 ## NOTES
 

@@ -19,8 +19,13 @@ $script:folders = @{
 }
 
 task Clean {
-    if (Test-Path $folders.OutputPath) {
-        Remove-Item -Path $folders.OutputPath -Recurse -Force
+    if (Test-Path -LiteralPath $folders.OutputPath) {
+        $resolvedOutput = Get-Item -LiteralPath $folders.OutputPath -Force
+        if (($resolvedOutput.Attributes -band [IO.FileAttributes]::ReparsePoint) -or
+            $resolvedOutput.FullName -ine [IO.Path]::Combine($PSScriptRoot, 'output')) {
+            throw "Refusing to clean unexpected output path '$($resolvedOutput.FullName)'."
+        }
+        Remove-Item -LiteralPath $folders.OutputPath -Recurse -Force
     }
     New-Item -Path $folders.OutputPath -ItemType Directory -Force | Out-Null
 }
@@ -32,9 +37,12 @@ task Build {
     }
     Push-Location $folders.SourcePath
     try {
-        $buildOutput = dotnet build $folders.CsprojPath --configuration $Configuration --nologo --verbosity minimal 2>&1
-        if ($LASTEXITCODE -ne 0) {
-            throw "Build failed:`n$buildOutput"
+        $moduleManifest = Import-PowerShellDataFile -LiteralPath (Join-Path $folders.ModuleSourcePath 'TerminalSessions.psd1')
+        foreach ($project in @($folders.CsprojPath)) {
+            $buildOutput = dotnet build $project --configuration $Configuration --nologo --verbosity minimal "-p:Version=$($moduleManifest.ModuleVersion)" 2>&1
+            if ($LASTEXITCODE -ne 0) {
+                throw "Build failed:`n$buildOutput"
+            }
         }
     }
     finally {
@@ -52,7 +60,7 @@ task CopyArtifacts {
     if (-not (Test-Path $dllPath)) {
         throw "DLL not found at: $dllPath"
     }
-    Copy-Item -Path $dllPath -Destination $folders.OutputPath -Force
+    Copy-Item -LiteralPath $dllPath -Destination $folders.OutputPath -Force -ErrorAction Stop
 
     # Copy PDB in Debug configuration
     if ($Configuration -eq 'Debug') {
@@ -82,21 +90,14 @@ task ModuleFiles {
 }
 
 task GenerateHelp -if (-not $SkipHelp) {
-    if (-not (Test-Path $folders.DocsPath)) {
-        Write-Warning "Documentation path not found at: $($folders.DocsPath)"
-        return
+    if (-not (Test-Path -LiteralPath $folders.DocsPath)) {
+        throw "Documentation path not found at: $($folders.DocsPath)"
     }
-    if (-not (Get-Module -ListAvailable -Name Microsoft.PowerShell.PlatyPS)) {
-        Write-Host '    Installing Microsoft.PowerShell.PlatyPS...' -ForegroundColor Yellow
-        Install-Module -Name Microsoft.PowerShell.PlatyPS -Scope CurrentUser -Force -AllowClobber
-    }
-
-    Import-Module Microsoft.PowerShell.PlatyPS -ErrorAction Stop
+    Import-Module -Name Microsoft.PowerShell.PlatyPS -MinimumVersion 1.0.4 -ErrorAction Stop
 
     $modulePath = Join-Path $folders.OutputPath 'TerminalSessions.psd1'
     if (-not (Test-Path $modulePath)) {
-        Write-Warning "Module manifest not found at: $modulePath. Skipping help generation."
-        return
+        throw "Module manifest not found at: $modulePath"
     }
 
     Import-Module $modulePath -Force
@@ -108,29 +109,33 @@ task GenerateHelp -if (-not $SkipHelp) {
         Where-Object { $_.Name -ne 'TerminalSessions.md' } |
         Import-MarkdownCommandHelp
 
-    if ($allCommandHelp.Count -gt 0) {
-        $tempOutputPath = Join-Path $helpOutputPath 'temp'
-        Export-MamlCommandHelp -CommandHelp $allCommandHelp -OutputFolder $tempOutputPath -Force | Out-Null
-
-        $generatedFile = Get-ChildItem -Path $tempOutputPath -Filter '*.xml' -Recurse -File | Select-Object -First 1
-        if ($generatedFile) {
-            Move-Item -Path $generatedFile.FullName -Destination $helpOutputPath -Force
-        }
-        Remove-Item -Path $tempOutputPath -Recurse -Force -ErrorAction SilentlyContinue
+    if ($allCommandHelp.Count -eq 0) {
+        throw 'No authored cmdlet help was found.'
     }
+
+    $tempOutputPath = Join-Path $folders.ProjectRoot 'artifacts' 'help'
+    Export-MamlCommandHelp -CommandHelp $allCommandHelp -OutputFolder $tempOutputPath -Force -ErrorAction Stop | Out-Null
+    $generatedFile = Get-ChildItem -LiteralPath $tempOutputPath -Filter 'TerminalSessions.dll-Help.xml' -Recurse -File |
+        Select-Object -First 1
+    if (-not $generatedFile) {
+        throw 'The help generator did not produce TerminalSessions.dll-Help.xml.'
+    }
+    Move-Item -LiteralPath $generatedFile.FullName -Destination $helpOutputPath -Force
 }
 
 task Test -if (-not $SkipTests) {
-    if (-not (Test-Path $folders.TestPath)) {
-        Write-Warning "Test directory not found at: $($folders.TestPath)"
-        return
+    & (Join-Path $folders.TestPath 'Invoke-Tests.ps1')
+}
+
+task Package {
+    $helpFile = Join-Path $folders.OutputPath 'en-US' 'TerminalSessions.dll-Help.xml'
+    if (-not (Test-Path -LiteralPath $helpFile -PathType Leaf)) {
+        throw 'Build TerminalSessions with generated help before packaging it.'
     }
-    $pesterConfig = New-PesterConfiguration
-    # $pesterConfig.Output.Verbosity = 'Detailed'
-    $pesterConfig.Run.Path = $folders.TestPath
-    $pesterConfig.Run.Throw = $true
-    $pesterConfig.Debug.WriteDebugMessages = $false
-    Invoke-Pester -Configuration $pesterConfig
+    Import-Module -Name Microsoft.PowerShell.PSResourceGet -MinimumVersion 1.3.1 -ErrorAction Stop
+    $packagePath = Join-Path $PSScriptRoot 'artifacts' 'package'
+    $null = New-Item -Path $packagePath -ItemType Directory -Force
+    Compress-PSResource -Path $folders.OutputPath -DestinationPath $packagePath -ErrorAction Stop
 }
 
 task All -Jobs Clean, Build, CopyArtifacts, ModuleFiles, GenerateHelp, Test

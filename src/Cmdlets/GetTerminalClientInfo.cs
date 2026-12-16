@@ -1,5 +1,8 @@
-﻿using System;
+using System;
+using System.Collections;
 using System.Management.Automation;
+using System.Management.Automation.Runspaces;
+using TerminalSessions.Remoting;
 
 namespace TerminalSessions.Cmdlets;
 
@@ -7,104 +10,83 @@ namespace TerminalSessions.Cmdlets;
 /// <para type="synopsis">Retrieves client information for a session on a Windows host.</para>
 /// <para type="description">Retrieves client information for a session on a Windows host through the WTSQueryClientInfo API.</para>
 /// </summary>
-[Cmdlet(VerbsCommon.Get, "TerminalClientInfo", DefaultParameterSetName = "BySessionInfo")]
+[Cmdlet(VerbsCommon.Get, "TerminalClientInfo",
+  HelpUri = "https://x64.se/TerminalSessions/cmdlets/get-terminalclientinfo/",
+  DefaultParameterSetName = "BySessionInfo")]
 [Alias("Get-WTSClientInfo", "gtc")]
 [OutputType(typeof(ClientInfo))]
-public class GetTerminalClientInfo : PSCmdlet
-{
+public class GetTerminalClientInfo : WtsCmdlet {
   /// <summary>
   /// <para type="description">The session info object returned from Get-WTSSession.</para>
   /// </summary>
-  [Parameter(
-    ValueFromPipeline = true,
-    ParameterSetName = "BySessionInfo",
-    Mandatory = true
-  )]
+  [Parameter(ValueFromPipeline = true, ParameterSetName = "BySessionInfo", Mandatory = true)]
   public SessionInfo? SessionInfo { get; set; }
 
-  [Parameter(
-    ValueFromPipelineByPropertyName = true,
-    Mandatory = true,
-    ParameterSetName = "ByManual"
-  )]
+  [Parameter(ValueFromPipelineByPropertyName = true, ParameterSetName = "ByManual")]
   [ValidateNotNullOrEmpty]
-  public string? ComputerName { get; set; }
+  public string ComputerName { get; set; } = string.Empty;
 
-  [Parameter(
-    ValueFromPipelineByPropertyName = true,
-    Mandatory = true,
-    ParameterSetName = "ByManual"
-    )]
+  [Parameter(ValueFromPipelineByPropertyName = true, Mandatory = true, ParameterSetName = "ByManual")]
   [ValidateRange(1, uint.MaxValue)]
   public uint SessionId { get; set; }
 
+  /// <summary>Runs the query through a temporary PowerShell remoting session that uses this credential.</summary>
+  [Parameter]
+  [Credential]
+  [ValidateNotNull]
+  public PSCredential? Credential { get; set; }
+
+  /// <summary>The remoting endpoint for the temporary session that Credential opens.</summary>
+  [Parameter]
+  [ValidateNotNullOrEmpty]
+  public string? ConfigurationName { get; set; }
+
+  /// <summary>Runs the query through an existing PowerShell session supplied by the caller.</summary>
+  [Parameter]
+  [ValidateNotNull]
+  public PSSession? Session { get; set; }
+
+  /// <inheritdoc/>
+  protected override PSCredential? RemoteCredential => Credential;
+  /// <inheritdoc/>
+  protected override PSSession? RemoteSession => Session;
+  /// <inheritdoc/>
+  protected override string? RemoteConfigurationName => ConfigurationName;
+
   private readonly List<SessionInfo> _sessions = [];
 
-  protected override void ProcessRecord()
-  {
-    if (ParameterSetName == "BySessionInfo" && SessionInfo is not null)
-    {
-      if (SessionInfo.State == WtsConnectState.Listen ||
-        SessionInfo.State == WtsConnectState.Down ||
-        SessionInfo.State == WtsConnectState.Init ||
-        SessionInfo.State == WtsConnectState.Disconnected)
-      {
-        WriteVerbose($"Session {SessionInfo.SessionId} on {SessionInfo.ComputerName} has no client attached (State: {SessionInfo.State}). Skipping.");
+  /// <inheritdoc/>
+  protected override void ProcessRecord() {
+    if (SessionInfo is not null) {
+      if (SessionInfo.State.IsInactive() || TerminalSessions.Native.WtsHelpers.IsConsole(SessionInfo.SessionName)) {
+        WriteVerbose($"Session {SessionInfo.SessionId} on {SessionInfo.ComputerName} has no remote client (State: {SessionInfo.State}, SessionName: {SessionInfo.SessionName}). Skipping.");
         return;
       }
       _sessions.Add(SessionInfo);
+      return;
     }
-    else if (ParameterSetName == "ByManual" && ComputerName is not null)
-    {
-      // We don't have state info, so always try
-      _sessions.Add(new SessionInfo {
-        ComputerName = ComputerName,
-        SessionId = SessionId
-      });
-    }
+
+    // Without session state, always try.
+    _sessions.Add(new SessionInfo {
+      ComputerName = string.IsNullOrEmpty(ComputerName) ? DefaultComputerName : ComputerName,
+      SessionId = SessionId
+    });
   }
 
-  protected override void EndProcessing()
-  {
-    // Group sessions by server
-    foreach (var group in _sessions.GroupBy(s => s.ComputerName))
-    {
-      IntPtr serverInfo = IntPtr.Zero;
-      try
-      {
-        serverInfo = WtsNative.WTSOpenServerEx(group.Key);
-        foreach (var session in group)
-        {
-          try
-          {
-            var info = WtsNative.WTSQueryClientInfo(serverInfo, session.SessionId);
-            WriteObject(info);
-          }
-          catch (Exception ex)
-          {
-            WriteError(new ErrorRecord(
-              ex,
-              "GetTerminalClientInfo",
-              ErrorCategory.InvalidOperation,
-              session));
-          }
-        }
-      }
-      catch (Exception ex)
-      {
-        WriteError(new ErrorRecord(
-          ex,
-          "GetTerminalClientInfo",
-          ErrorCategory.InvalidOperation,
-          group.Key));
-      }
-      finally
-      {
-        if (serverInfo != IntPtr.Zero)
-        {
-          WtsNative.WTSCloseServer(serverInfo);
-        }
-      }
-    }
+  /// <inheritdoc/>
+  protected override void EndProcessing() {
+    RunPerSession(
+      _sessions,
+      "GetTerminalClientInfo",
+      WtsEndpoint.GetClientInfo,
+      "Client",
+      new Hashtable(),
+      record => RemoteWtsTarget.Rehydrate<ClientInfo>(record),
+      (session, info) => {
+        var client = (ClientInfo)info;
+        client.ComputerName = session.ComputerName;
+        client.SessionId = session.SessionId;
+        WriteObject(client);
+      });
   }
 }

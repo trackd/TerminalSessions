@@ -1,92 +1,171 @@
-﻿// Cmdlet for sending a message to a WTS session
-using System;
+using System.Collections;
 using System.Management.Automation;
-using TerminalSessions.Native;
+using System.Management.Automation.Runspaces;
+using System.Threading.Tasks;
+using TerminalSessions.Remoting;
 
 namespace TerminalSessions.Cmdlets;
 
-[Cmdlet(VerbsCommunications.Send, "TerminalMessage", DefaultParameterSetName = "BySessionInfo")]
+[Cmdlet(VerbsCommunications.Send, "TerminalMessage",
+  HelpUri = "https://x64.se/TerminalSessions/cmdlets/send-terminalmessage/",
+  DefaultParameterSetName = "BySessionInfo")]
 [Alias("Send-WTSMessage", "sdtm")]
-[OutputType(typeof(MessageBoxResult))]
-[OutputType(typeof(bool))]
-public sealed class SendTerminalMessage : PSCmdlet
-{
-    [Parameter(
-        ValueFromPipeline = true,
-        ParameterSetName = "BySessionInfo",
-        Mandatory = true
-    )]
-    public SessionInfo? SessionInfo { get; set; }
+[OutputType(typeof(SendMessageResult))]
+public sealed class SendTerminalMessage : WtsCmdlet {
+  [Parameter(Mandatory = true, Position = 2)]
+  [ValidateNotNullOrEmpty]
+  [Alias("t")]
+  public string Title { get; set; } = null!;
 
-    [Parameter(
-        ValueFromPipelineByPropertyName = true,
-        Mandatory = true,
-        ParameterSetName = "ByManual",
-        Position = 0
-    )]
-    [ValidateNotNullOrEmpty]
-    public string? ComputerName { get; set; }
+  [Parameter(Mandatory = true, Position = 3)]
+  [ValidateNotNullOrEmpty]
+  public string Body { get; set; } = null!;
 
-    [Parameter(
-        ValueFromPipelineByPropertyName = true,
-        Mandatory = true,
-        ParameterSetName = "ByManual",
-        Position = 1
-    )]
-    [ValidateRange(1, uint.MaxValue)]
-    public uint SessionId { get; set; }
+  [Parameter]
+  public MessageBoxType? Type { get; set; }
 
-    [Parameter(Mandatory = true, Position = 2)]
-    [ValidateNotNullOrEmpty]
-    public string? Title { get; set; }
+  [Parameter]
+  [ValidateRange(1, 300)]
+  [Alias("to")]
+  public int? TimeoutSeconds { get; set; }
 
-    [Parameter(Mandatory = true, Position = 3)]
-    [ValidateNotNullOrEmpty]
-    public string? Body { get; set; }
-    [Parameter]
-    public MessageBoxType? Type { get; set; }
-    [Parameter]
-    public int? TimeoutSeconds { get; set; }
-    protected override void ProcessRecord()
-    {
-        try
-        {
-            bool useAdvanced = Type.HasValue || TimeoutSeconds.HasValue;
-            string title = Title ?? string.Empty;
-            string body = Body ?? string.Empty;
-            if (ParameterSetName == "BySessionInfo" && SessionInfo is not null)
-            {
-                ComputerName = SessionInfo.ComputerName;
-                SessionId = SessionInfo.SessionId;
-            }
-            if (useAdvanced)
-            {
-                // we are expecting a response
-                var response = WtsNative.SendMessage(
-                    ComputerName!,
-                    SessionId,
-                    title,
-                    body,
-                    Type ?? MessageBoxType.BUTTON_OK,
-                    TimeoutSeconds ?? 60,
-                    true);
-                WriteObject(response);
-            }
-            else
-            {
-                // fire and forget
-                var (result, num) = WtsNative.SendMessage(ComputerName!, SessionId, title, body);
-                WriteObject(result);
-                WriteVerbose($"Response: {result} Number: {num}");
-            }
+  [Parameter(Mandatory = true, ValueFromPipeline = true, ParameterSetName = "BySessionInfo")]
+  public SessionInfo? SessionInfo { get; set; }
+
+  [Parameter(Position = 0, ValueFromPipelineByPropertyName = true, ParameterSetName = "ByManual")]
+  [ValidateNotNullOrEmpty]
+  public string ComputerName { get; set; } = string.Empty;
+
+  [Parameter(Mandatory = true, Position = 1, ValueFromPipelineByPropertyName = true, ParameterSetName = "ByManual")]
+  [ValidateRange(1, uint.MaxValue)]
+  public uint SessionId { get; set; }
+
+  /// <summary>Sends through a temporary PowerShell remoting session that uses this credential.</summary>
+  [Parameter]
+  [Credential]
+  [ValidateNotNull]
+  public PSCredential? Credential { get; set; }
+
+  /// <summary>The remoting endpoint for the temporary session that Credential opens.</summary>
+  [Parameter]
+  [ValidateNotNullOrEmpty]
+  public string? ConfigurationName { get; set; }
+
+  /// <summary>Sends through an existing PowerShell session supplied by the caller.</summary>
+  [Parameter]
+  [ValidateNotNull]
+  public PSSession? Session { get; set; }
+
+  /// <inheritdoc/>
+  protected override PSCredential? RemoteCredential => Credential;
+  /// <inheritdoc/>
+  protected override PSSession? RemoteSession => Session;
+  /// <inheritdoc/>
+  protected override string? RemoteConfigurationName => ConfigurationName;
+
+  private readonly List<SessionInfo> _sessions = [];
+
+  protected override void ProcessRecord() {
+    _sessions.Add(SessionInfo ?? new SessionInfo {
+      ComputerName = string.IsNullOrEmpty(ComputerName) ? DefaultComputerName : ComputerName,
+      SessionId = SessionId
+    });
+  }
+
+  protected override void EndProcessing() {
+    string title = Title;
+    string body = Body;
+    bool wait = Type.HasValue || TimeoutSeconds.HasValue;
+    MessageBoxType style = Type ?? MessageBoxType.BUTTON_OK;
+    int timeout = TimeoutSeconds ?? (wait ? 60 : 0);
+    CancellationToken stop = StopToken;
+
+    // Each job returns the results for its recipients. A direct send is one recipient on its
+    // own thread. A remote send is one request per computer that sends in parallel on the target.
+    var jobs = new Queue<Func<SendMessageResult[]>>();
+    if (IsRemote) {
+      // A remote session runs one request at a time. Send at most one wave of recipients per
+      // request, so each request needs one response timeout and a stop takes effect between waves.
+      int remoteTimeout = timeout + RemoteWtsTarget.DefaultTimeoutSeconds;
+      foreach (var group in _sessions.GroupBy(session => session.ComputerName, StringComparer.OrdinalIgnoreCase)) {
+        SessionInfo[] recipients = [.. group];
+        RemoteWtsTarget target;
+        try {
+          // Open sessions on the pipeline thread before any send starts.
+          target = GetRemoteTarget(group.Key);
         }
-        catch (Exception ex)
-        {
-            WriteError(new ErrorRecord(
-                ex,
-                "SendTerminalMessage",
-                ErrorCategory.OperationStopped,
-                this));
+        catch (Exception error) when (error is not PipelineStoppedException) {
+          foreach (var recipient in recipients)
+            WriteObject(Failure(recipient, error));
+          continue;
         }
+
+        jobs.Enqueue(() => {
+          var results = new List<SendMessageResult>(recipients.Length);
+          for (int start = 0; start < recipients.Length; start += WtsEndpoint.MaxConcurrentSends) {
+            stop.ThrowIfCancellationRequested();
+            SessionInfo[] wave = [.. recipients.Skip(start).Take(WtsEndpoint.MaxConcurrentSends)];
+            var arguments = new Hashtable {
+              ["SessionId"] = wave.Select(recipient => recipient.SessionId).ToArray(),
+              ["Title"] = title,
+              ["Body"] = body,
+              ["Style"] = (uint)style,
+              ["Timeout"] = timeout,
+              ["Wait"] = wait
+            };
+            try {
+              var records = target.Invoke("Message", arguments, remoteTimeout, stop);
+              if (records.Count != wave.Length)
+                throw new InvalidOperationException($"{group.Key} returned {records.Count} results for {wave.Length} recipients.");
+              results.AddRange(wave.Select((recipient, index) =>
+                Describe(recipient, RemoteWtsTarget.Rehydrate<SendMessageResult>(records[index]))));
+            }
+            catch (Exception error) when (error is not OperationCanceledException) {
+              results.AddRange(wave.Select(recipient => Failure(recipient, error)));
+            }
+          }
+          return [.. results];
+        });
+      }
+    }    else {
+      foreach (var recipient in _sessions) {
+        jobs.Enqueue(() => [Describe(recipient,
+                    WtsEndpoint.SendMessage(recipient.ComputerName, recipient.SessionId, title, body, style, timeout, wait))]);
+      }
     }
+
+    var pending = new List<Task<SendMessageResult[]>>();
+    try {
+      while (jobs.Count > 0 || pending.Count > 0) {
+        while (jobs.Count > 0 && pending.Count < WtsEndpoint.MaxConcurrentSends) {
+          var job = jobs.Dequeue();
+          // A blocked WTSSendMessage call cannot be cancelled. Dedicated background
+          // threads let a stopped pipeline return while those calls finish on their own.
+          pending.Add(Task.Factory.StartNew(job, CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default));
+        }
+
+        int completed = Task.WaitAny([.. pending], StopToken);
+        var send = pending[completed];
+        pending.RemoveAt(completed);
+        WriteObject(send.GetAwaiter().GetResult(), true);
+      }
+    }
+    catch (OperationCanceledException) when (StopToken.IsCancellationRequested) {
+      throw new PipelineStoppedException();
+    }
+  }
+
+  private static SendMessageResult Describe(SessionInfo recipient, SendMessageResult result) {
+    // Keep the computer name the caller used and the user details from the input.
+    result.ComputerName = recipient.ComputerName;
+    result.SessionId = recipient.SessionId;
+    result.UserName = recipient.UserName;
+    result.DomainName = recipient.DomainName;
+    return result;
+  }
+
+  private static SendMessageResult Failure(SessionInfo recipient, Exception error) => Describe(recipient, new SendMessageResult {
+    Error = error.Message,
+    NativeErrorCode = error is System.ComponentModel.Win32Exception win32 ? win32.NativeErrorCode : null
+  });
 }

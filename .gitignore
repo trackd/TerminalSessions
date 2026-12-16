@@ -1,6 +1,12 @@
-.github/
+/.github/*
+!/.github/workflows/
+!/.github/Initialize-Build.ps1
+!/.github/Get-NextReleaseVersion.ps1
+!/.github/Set-ModuleVersion.ps1
+/artifacts/
 output/
 */bin/*
 */obj/*
 tmp/
 maml/
+/.tools/

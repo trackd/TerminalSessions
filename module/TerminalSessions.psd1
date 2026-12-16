@@ -14,9 +14,6 @@
     CompanyName            = 'trackd'
     Copyright              = '(c) trackd. All rights reserved.'
     Description            = 'PowerShell module for managing Windows Remote Desktop Sessions.'
-    TypesToProcess         = @(
-        'TerminalSessions.Types.ps1xml'
-    )
     FormatsToProcess       = @(
         'TerminalSessions.Format.ps1xml'
     )

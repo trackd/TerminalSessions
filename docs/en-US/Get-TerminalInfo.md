@@ -1,7 +1,7 @@
 ---
 external help file: TerminalSessions.dll-Help.xml
 Module Name: TerminalSessions
-online version: https://github.com/trackd/TerminalSessions/blob/main/docs/en-US/Get-TerminalInfo.md
+online version: https://x64.se/TerminalSessions/cmdlets/get-terminalinfo/
 schema: 2.0.0
 ---
 
@@ -16,14 +16,15 @@ Retrieves detailed WTS information for a session on a Windows host.
 ### BySessionInfo (Default)
 
 ```
-Get-TerminalInfo -SessionInfo <SessionInfo> [-ProgressAction <ActionPreference>] [<CommonParameters>]
+Get-TerminalInfo -SessionInfo <SessionInfo> [-ProgressAction <ActionPreference>]
+ [-Credential <PSCredential>] [-ConfigurationName <String>] [-Session <PSSession>] [<CommonParameters>]
 ```
 
 ### ByManual
 
 ```
-Get-TerminalInfo -ComputerName <String> -SessionId <UInt32> [-ProgressAction <ActionPreference>]
- [<CommonParameters>]
+Get-TerminalInfo [-ComputerName <String>] -SessionId <UInt32> [-ProgressAction <ActionPreference>]
+ [-Credential <PSCredential>] [-ConfigurationName <String>] [-Session <PSSession>] [<CommonParameters>]
 ```
 
 ## DESCRIPTION
@@ -31,6 +32,9 @@ Get-TerminalInfo -ComputerName <String> -SessionId <UInt32> [-ProgressAction <Ac
 The Get-TerminalInfo cmdlet retrieves detailed Windows Terminal Services information for a specific session using the WTSQueryTerminalInfo API.
 This includes connection state, byte and frame statistics, timing information, and session metadata.
 
+Without Credential or Session, the cmdlet calls the WTS API directly as the current user.
+With either, every WTS call runs inside a PowerShell remoting session on the target, so it uses that session's identity.
+The endpoint must allow FullLanguage. TerminalSessions loads its own binary into the remote process from memory on first use.
 ## EXAMPLES
 
 ### Example 1: Get detailed info for all sessions
@@ -75,13 +79,66 @@ Type: String
 Parameter Sets: ByManual
 Aliases:
 
-Required: True
+Required: False
 Position: Named
 Default value: None
 Accept pipeline input: True (ByPropertyName)
 Accept wildcard characters: False
 ```
 
+### -ConfigurationName
+
+The remoting endpoint for the temporary session that Credential opens, such as Microsoft.PowerShell or PowerShell.7.
+Requires Credential.
+
+```yaml
+Type: String
+Parameter Sets: (All)
+Aliases:
+
+Required: False
+Position: Named
+Default value: None
+Accept pipeline input: False
+Accept wildcard characters: False
+```
+
+### -Credential
+
+Runs the WTS calls through a temporary PowerShell remoting session to each computer that uses this credential.
+The cmdlet opens one session per computer and removes it when the command ends.
+Cannot be combined with Session.
+
+```yaml
+Type: PSCredential
+Parameter Sets: (All)
+Aliases:
+
+Required: False
+Position: Named
+Default value: None
+Accept pipeline input: False
+Accept wildcard characters: False
+```
+
+### -Session
+
+Runs the WTS calls through an existing PowerShell session. The session stays open.
+The first call loads TerminalSessions into the session, so later commands that reuse it skip that step.
+When ComputerName is omitted, the session's computer name labels the results.
+Cannot be combined with Credential.
+
+```yaml
+Type: PSSession
+Parameter Sets: (All)
+Aliases:
+
+Required: False
+Position: Named
+Default value: None
+Accept pipeline input: False
+Accept wildcard characters: False
+```
 ### -SessionId
 
 SessionId to get information about.
