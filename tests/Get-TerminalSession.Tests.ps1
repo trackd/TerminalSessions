@@ -339,7 +339,43 @@ Describe 'WTS calls through a PowerShell session' {
         $failure | Should -Not -BeNullOrEmpty
         $failure[0].Exception | Should -BeOfType ([System.ComponentModel.Win32Exception])
     }
-}
+
+    It 'sends more recipients than one wave and returns a result for each' {
+        if (-not $remote) {
+            Set-ItResult -Skipped -Because 'Windows PowerShell sessions need PowerShell 7'
+            return
+        }
+
+        # 17 recipients need two requests of at most 16.
+        $recipients = 2147483630..2147483646 | ForEach-Object {
+            [TerminalSessions.SessionInfo]@{ ComputerName = $remote.ComputerName; SessionId = [uint32]$_ }
+        }
+        $results = @($recipients | Send-TerminalMessage -Session $remote -Title 'Test title' -Body 'Test body' -ErrorAction Stop)
+        $results.Count | Should -Be 17
+        ($results.SessionId | Sort-Object) | Should -Be ($recipients.SessionId | Sort-Object)
+        $results.Success | Should -Not -Contain $true
+    }
+
+    It 'refuses to act on another computer through the session' {
+        if (-not $remote) {
+            Set-ItResult -Skipped -Because 'Windows PowerShell sessions need PowerShell 7'
+            return
+        }
+
+        $failure = $null
+        Get-TerminalInfo -Session $remote -ComputerName 'other-host.invalid' -SessionId 1 -ErrorAction SilentlyContinue -ErrorVariable failure
+        $failure | Should -Not -BeNullOrEmpty
+        $failure[0].Exception | Should -BeOfType ([System.ArgumentException])
+        $failure[0].Exception.Message | Should -BeLike '*other-host.invalid*'
+
+        $other = [TerminalSessions.SessionInfo]@{ ComputerName = 'other-host.invalid'; SessionId = 1 }
+        $result = $other | Send-TerminalMessage -Session $remote -Title 'Test title' -Body 'Test body' -ErrorAction Stop
+        $result.Success | Should -BeFalse
+        $result.Error | Should -BeLike '*other-host.invalid*'
+
+        $other | Disconnect-TerminalSession -Session $remote -Force -ErrorAction SilentlyContinue -ErrorVariable failure
+        $failure[0].Exception | Should -BeOfType ([System.ArgumentException])
+    }}
 
 Describe 'Send-TerminalMessage failure results' {
     It 'rejects response waits outside the supported range' -TestCases @(
@@ -507,5 +543,19 @@ Describe 'Format helpers' {
         $client = Get-TerminalClientInfo -ComputerName $session.ComputerName -SessionId $session.SessionId -ErrorAction Stop
         $client.ComputerName | Should -Be $session.ComputerName
         $client.SessionId | Should -Be $session.SessionId
+    }
+}
+
+Describe 'Online help' {
+    It 'points <Name> at its page on the docs site' -TestCases @(
+        'Get-TerminalSession', 'Get-TerminalInfo', 'Get-TerminalClientInfo', 'Send-TerminalMessage', 'Disconnect-TerminalSession', 'Remove-TerminalSession' |
+            ForEach-Object { @{ Name = $_ } }
+    ) {
+        param($Name)
+
+        $expected = "https://x64.se/TerminalSessions/cmdlets/$($Name.ToLowerInvariant())/"
+        (Get-Command $Name).HelpUri | Should -Be $expected
+        $link = (Get-Help $Name).relatedLinks.navigationLink | Where-Object uri | Select-Object -First 1
+        $link.uri | Should -Be $expected
     }
 }

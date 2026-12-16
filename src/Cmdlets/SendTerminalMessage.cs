@@ -6,7 +6,9 @@ using TerminalSessions.Remoting;
 
 namespace TerminalSessions.Cmdlets;
 
-[Cmdlet(VerbsCommunications.Send, "TerminalMessage", DefaultParameterSetName = "BySessionInfo")]
+[Cmdlet(VerbsCommunications.Send, "TerminalMessage",
+  HelpUri = "https://x64.se/TerminalSessions/cmdlets/send-terminalmessage/",
+  DefaultParameterSetName = "BySessionInfo")]
 [Alias("Send-WTSMessage", "sdtm")]
 [OutputType(typeof(SendMessageResult))]
 public sealed class SendTerminalMessage : WtsCmdlet {
@@ -76,12 +78,14 @@ public sealed class SendTerminalMessage : WtsCmdlet {
     bool wait = Type.HasValue || TimeoutSeconds.HasValue;
     MessageBoxType style = Type ?? MessageBoxType.BUTTON_OK;
     int timeout = TimeoutSeconds ?? (wait ? 60 : 0);
-    CancellationToken StopToken = StopToken;
+    CancellationToken stop = StopToken;
 
     // Each job returns the results for its recipients. A direct send is one recipient on its
     // own thread. A remote send is one request per computer that sends in parallel on the target.
     var jobs = new Queue<Func<SendMessageResult[]>>();
     if (IsRemote) {
+      // A remote session runs one request at a time. Send at most one wave of recipients per
+      // request, so each request needs one response timeout and a stop takes effect between waves.
       int remoteTimeout = timeout + RemoteWtsTarget.DefaultTimeoutSeconds;
       foreach (var group in _sessions.GroupBy(session => session.ComputerName, StringComparer.OrdinalIgnoreCase)) {
         SessionInfo[] recipients = [.. group];
@@ -96,29 +100,34 @@ public sealed class SendTerminalMessage : WtsCmdlet {
           continue;
         }
 
-        var arguments = new Hashtable {
-          ["SessionId"] = recipients.Select(recipient => recipient.SessionId).ToArray(),
-          ["Title"] = title,
-          ["Body"] = body,
-          ["Style"] = (uint)style,
-          ["Timeout"] = timeout,
-          ["Wait"] = wait
-        };
         jobs.Enqueue(() => {
-          try {
-            var records = target.Invoke("Message", arguments, remoteTimeout, StopToken);
-            if (records.Count != recipients.Length)
-              throw new InvalidOperationException($"{group.Key} returned {records.Count} results for {recipients.Length} recipients.");
-            return [.. recipients.Select((recipient, index) =>
-                            Describe(recipient, RemoteWtsTarget.Rehydrate<SendMessageResult>(records[index])))];
+          var results = new List<SendMessageResult>(recipients.Length);
+          for (int start = 0; start < recipients.Length; start += WtsEndpoint.MaxConcurrentSends) {
+            stop.ThrowIfCancellationRequested();
+            SessionInfo[] wave = [.. recipients.Skip(start).Take(WtsEndpoint.MaxConcurrentSends)];
+            var arguments = new Hashtable {
+              ["SessionId"] = wave.Select(recipient => recipient.SessionId).ToArray(),
+              ["Title"] = title,
+              ["Body"] = body,
+              ["Style"] = (uint)style,
+              ["Timeout"] = timeout,
+              ["Wait"] = wait
+            };
+            try {
+              var records = target.Invoke("Message", arguments, remoteTimeout, stop);
+              if (records.Count != wave.Length)
+                throw new InvalidOperationException($"{group.Key} returned {records.Count} results for {wave.Length} recipients.");
+              results.AddRange(wave.Select((recipient, index) =>
+                Describe(recipient, RemoteWtsTarget.Rehydrate<SendMessageResult>(records[index]))));
+            }
+            catch (Exception error) when (error is not OperationCanceledException) {
+              results.AddRange(wave.Select(recipient => Failure(recipient, error)));
+            }
           }
-          catch (Exception error) when (error is not OperationCanceledException) {
-            return [.. recipients.Select(recipient => Failure(recipient, error))];
-          }
+          return [.. results];
         });
       }
-    }
-    else {
+    }    else {
       foreach (var recipient in _sessions) {
         jobs.Enqueue(() => [Describe(recipient,
                     WtsEndpoint.SendMessage(recipient.ComputerName, recipient.SessionId, title, body, style, timeout, wait))]);

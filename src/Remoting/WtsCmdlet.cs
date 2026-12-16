@@ -49,8 +49,16 @@ public abstract class WtsCmdlet : PSCmdlet, IDisposable {
 
   /// <summary>Returns the remoting target for a computer, opening a temporary session once per computer.</summary>
   private protected RemoteWtsTarget GetRemoteTarget(string computerName) {
-    if (RemoteSession is not null)
+    if (RemoteSession is not null) {
+      // A session ID only means something on its own server. Never run one computer's
+      // session IDs on the host that -Session happens to connect to.
+      if (!string.Equals(computerName, RemoteSession.ComputerName, StringComparison.OrdinalIgnoreCase))
+        throw new ArgumentException(
+          $"-Session is connected to {RemoteSession.ComputerName}, but the target is on {computerName}. " +
+          $"Use a session connected to {computerName}, or omit -Session.",
+          "Session");
       return _sessionTarget ??= RemoteWtsTarget.FromSession(RemoteSession);
+    }
 
     if (!_targets.TryGetValue(computerName, out var target)) {
       try {
