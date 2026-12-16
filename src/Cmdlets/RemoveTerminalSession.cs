@@ -1,5 +1,7 @@
 using System;
+using System.Collections;
 using System.Management.Automation;
+using System.Management.Automation.Runspaces;
 
 namespace TerminalSessions.Cmdlets;
 
@@ -15,31 +17,19 @@ namespace TerminalSessions.Cmdlets;
 )]
 [Alias("Remove-WTSSession", "rts")]
 [OutputType(typeof(bool), typeof(RemoveSessionResult))]
-public class RemoveTerminalSession : PSCmdlet
+public class RemoveTerminalSession : WtsCmdlet
 {
   /// <summary>
   /// <para type="description">The session info object returned from Get-WTSSession.</para>
   /// </summary>
-  [Parameter(
-      ValueFromPipeline = true,
-      ParameterSetName = "BySessionInfo",
-      Mandatory = true
-  )]
+  [Parameter(ValueFromPipeline = true, ParameterSetName = "BySessionInfo", Mandatory = true)]
   public SessionInfo? SessionInfo { get; set; }
 
-  [Parameter(
-      ValueFromPipelineByPropertyName = true,
-      Mandatory = true,
-      ParameterSetName = "ByManual"
-  )]
+  [Parameter(ValueFromPipelineByPropertyName = true, ParameterSetName = "ByManual")]
   [ValidateNotNullOrEmpty]
-  public string ComputerName { get; set; } = null!;
+  public string ComputerName { get; set; } = string.Empty;
 
-  [Parameter(
-      ValueFromPipelineByPropertyName = true,
-      Mandatory = true,
-      ParameterSetName = "ByManual"
-  )]
+  [Parameter(ValueFromPipelineByPropertyName = true, Mandatory = true, ParameterSetName = "ByManual")]
   [ValidateRange(1, uint.MaxValue)]
   public uint SessionId { get; set; }
 
@@ -48,16 +38,41 @@ public class RemoveTerminalSession : PSCmdlet
 
   [Parameter]
   public SwitchParameter Force { get; set; }
+
   [Parameter]
   public SwitchParameter PassThru { get; set; }
 
+  /// <summary>Runs the logoff through a temporary PowerShell remoting session that uses this credential.</summary>
+  [Parameter]
+  [Credential]
+  [ValidateNotNull]
+  public PSCredential? Credential { get; set; }
+
+  /// <summary>The remoting endpoint for the temporary session that Credential opens.</summary>
+  [Parameter]
+  [ValidateNotNullOrEmpty]
+  public string? ConfigurationName { get; set; }
+
+  /// <summary>Runs the logoff through an existing PowerShell session supplied by the caller.</summary>
+  [Parameter]
+  [ValidateNotNull]
+  public PSSession? Session { get; set; }
+
+  /// <inheritdoc/>
+  protected override PSCredential? RemoteCredential => Credential;
+  /// <inheritdoc/>
+  protected override PSSession? RemoteSession => Session;
+  /// <inheritdoc/>
+  protected override string? RemoteConfigurationName => ConfigurationName;
+
   private readonly List<SessionInfo> _sessions = [];
 
+  /// <inheritdoc/>
   protected override void ProcessRecord()
   {
     SessionInfo session = SessionInfo ?? new SessionInfo
     {
-      ComputerName = ComputerName,
+      ComputerName = string.IsNullOrEmpty(ComputerName) ? DefaultComputerName : ComputerName,
       SessionId = SessionId
     };
     string target = SessionConfirmation.DescribeTarget(session);
@@ -65,44 +80,17 @@ public class RemoveTerminalSession : PSCmdlet
       _sessions.Add(session);
   }
 
+  /// <inheritdoc/>
   protected override void EndProcessing()
   {
     bool wait = WaitForLogoff.IsPresent;
-    foreach (var group in _sessions.GroupBy(session => session.ComputerName, StringComparer.OrdinalIgnoreCase))
-    {
-      IntPtr server;
-      try
-      {
-        server = WtsNative.WTSOpenServerEx(group.Key);
-      }
-      catch (System.ComponentModel.Win32Exception error)
-      {
-        WriteError(new ErrorRecord(error, "TerminalSessionsServer", ErrorCategory.OpenError, group.Key));
-        continue;
-      }
-
-      try
-      {
-        foreach (var session in group)
-        {
-          bool result;
-          try
-          {
-            result = WtsNative.WTSLogoffSession(server, session.SessionId, wait);
-          }
-          catch (System.ComponentModel.Win32Exception error)
-          {
-            WriteError(new ErrorRecord(error, "RemoveTerminalSession", ErrorCategory.InvalidOperation, session));
-            continue;
-          }
-
-          WriteObject(PassThru.IsPresent ? (object)new RemoveSessionResult(session, result) : result);
-        }
-      }
-      finally
-      {
-        WtsNative.WTSCloseServer(server);
-      }
-    }
+    RunPerSession(
+      _sessions,
+      "RemoveTerminalSession",
+      (computerName, sessionIds) => WtsEndpoint.Logoff(computerName, sessionIds, wait),
+      "Logoff",
+      new Hashtable { ["Wait"] = wait },
+      record => LanguagePrimitives.ConvertTo<bool>(record),
+      (session, result) => WriteObject(PassThru.IsPresent ? new RemoveSessionResult(session, (bool)result) : result));
   }
 }

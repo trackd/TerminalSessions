@@ -1,6 +1,8 @@
 using System;
+using System.Collections;
 using System.Management.Automation;
 using System.Management.Automation.Runspaces;
+using TerminalSessions.Remoting;
 
 namespace TerminalSessions.Cmdlets;
 
@@ -10,7 +12,7 @@ namespace TerminalSessions.Cmdlets;
 [Cmdlet(VerbsCommon.Get, "TerminalSession", DefaultParameterSetName = "ByComputerName")]
 [Alias("Get-WTSSession", "gts")]
 [OutputType(typeof(SessionInfo), typeof(SessionInfoExtra))]
-public class GetTerminalSession : PSCmdlet
+public class GetTerminalSession : WtsCmdlet
 {
   /// <summary>
   /// <para type="description">A list of hosts to query the sessions for. Omit this parameter to check the local host.</para>
@@ -43,11 +45,19 @@ public class GetTerminalSession : PSCmdlet
   public WtsConnectState? State { get; set; }
 
   /// <summary>
-  /// <para type="description">Queries the target through PowerShell remoting using the supplied credential.</para>
+  /// <para type="description">Queries each computer through a temporary PowerShell remoting session that uses this credential.</para>
   /// </summary>
   [Parameter(ParameterSetName = "ByComputerName")]
+  [Credential]
   [ValidateNotNull]
   public PSCredential? Credential { get; set; }
+
+  /// <summary>
+  /// <para type="description">The remoting endpoint for the temporary session that Credential opens.</para>
+  /// </summary>
+  [Parameter(ParameterSetName = "ByComputerName")]
+  [ValidateNotNullOrEmpty]
+  public string? ConfigurationName { get; set; }
 
   /// <summary>
   /// <para type="description">Queries the target through an existing PowerShell session supplied by the caller.</para>
@@ -56,6 +66,14 @@ public class GetTerminalSession : PSCmdlet
   [ValidateNotNull]
   public PSSession? Session { get; set; }
 
+  /// <inheritdoc/>
+  protected override PSCredential? RemoteCredential => Credential;
+  /// <inheritdoc/>
+  protected override PSSession? RemoteSession => Session;
+  /// <inheritdoc/>
+  protected override string? RemoteConfigurationName => ConfigurationName;
+
+  /// <inheritdoc/>
   protected override void ProcessRecord()
   {
     if (Session is not null)
@@ -72,11 +90,16 @@ public class GetTerminalSession : PSCmdlet
   {
     try
     {
-      IEnumerable<SessionInfo> sessions = Credential is null && Session is null
-        ? QueryWtsSessions(computerName)
-        : RemoteSessionQuery.GetSessions(InvokeCommand, computerName, Credential, Session, Simple.IsPresent, OnlineOnly.IsPresent, State);
+      int state = State.HasValue ? (int)State.Value : -1;
+      IEnumerable<SessionInfo> sessions = IsRemote
+        ? QueryRemoteSessions(computerName, state)
+        : WtsEndpoint.GetSessions(computerName, Simple.IsPresent, OnlineOnly.IsPresent, state);
 
       WriteObject(sessions, true);
+    }
+    catch (OperationCanceledException) when (StopToken.IsCancellationRequested)
+    {
+      throw new PipelineStoppedException();
     }
     catch (PipelineStoppedException)
     {
@@ -88,18 +111,25 @@ public class GetTerminalSession : PSCmdlet
     }
   }
 
-  private SessionInfo[] QueryWtsSessions(string computerName)
+  private SessionInfo[] QueryRemoteSessions(string computerName, int state)
   {
-    IntPtr server = WtsNative.WTSOpenServerEx(computerName);
-    try
+    var arguments = new Hashtable
     {
-      return Simple.IsPresent
-        ? WtsNative.WTSEnumerateSessionsExtra(server, computerName, OnlineOnly.IsPresent, State)
-        : WtsNative.WTSEnumerateSessionsWithDetails(server, computerName, OnlineOnly.IsPresent, State);
-    }
-    finally
+      ["Simple"] = Simple.IsPresent,
+      ["OnlineOnly"] = OnlineOnly.IsPresent,
+      ["State"] = state
+    };
+    var records = GetRemoteTarget(computerName).Invoke("Sessions", arguments, RemoteWtsTarget.DefaultTimeoutSeconds, StopToken);
+    var sessions = new SessionInfo[records.Count];
+    for (int index = 0; index < records.Count; index++)
     {
-      WtsNative.WTSCloseServer(server);
+      SessionInfo session = Simple.IsPresent
+        ? RemoteWtsTarget.Rehydrate<SessionInfo>(records[index])
+        : RemoteWtsTarget.Rehydrate<SessionInfoExtra>(records[index]);
+      // Keep the address the caller supplied so later cmdlets target the same host.
+      session.ComputerName = computerName;
+      sessions[index] = session;
     }
+    return sessions;
   }
 }

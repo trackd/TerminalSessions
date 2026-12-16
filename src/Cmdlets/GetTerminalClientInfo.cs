@@ -1,5 +1,8 @@
 using System;
+using System.Collections;
 using System.Management.Automation;
+using System.Management.Automation.Runspaces;
+using TerminalSessions.Remoting;
 
 namespace TerminalSessions.Cmdlets;
 
@@ -10,39 +13,51 @@ namespace TerminalSessions.Cmdlets;
 [Cmdlet(VerbsCommon.Get, "TerminalClientInfo", DefaultParameterSetName = "BySessionInfo")]
 [Alias("Get-WTSClientInfo", "gtc")]
 [OutputType(typeof(ClientInfo))]
-public class GetTerminalClientInfo : PSCmdlet
+public class GetTerminalClientInfo : WtsCmdlet
 {
   /// <summary>
   /// <para type="description">The session info object returned from Get-WTSSession.</para>
   /// </summary>
-  [Parameter(
-    ValueFromPipeline = true,
-    ParameterSetName = "BySessionInfo",
-    Mandatory = true
-  )]
+  [Parameter(ValueFromPipeline = true, ParameterSetName = "BySessionInfo", Mandatory = true)]
   public SessionInfo? SessionInfo { get; set; }
 
-  [Parameter(
-    ValueFromPipelineByPropertyName = true,
-    Mandatory = true,
-    ParameterSetName = "ByManual"
-  )]
+  [Parameter(ValueFromPipelineByPropertyName = true, ParameterSetName = "ByManual")]
   [ValidateNotNullOrEmpty]
-  public string? ComputerName { get; set; }
+  public string ComputerName { get; set; } = string.Empty;
 
-  [Parameter(
-    ValueFromPipelineByPropertyName = true,
-    Mandatory = true,
-    ParameterSetName = "ByManual"
-    )]
+  [Parameter(ValueFromPipelineByPropertyName = true, Mandatory = true, ParameterSetName = "ByManual")]
   [ValidateRange(1, uint.MaxValue)]
   public uint SessionId { get; set; }
 
+  /// <summary>Runs the query through a temporary PowerShell remoting session that uses this credential.</summary>
+  [Parameter]
+  [Credential]
+  [ValidateNotNull]
+  public PSCredential? Credential { get; set; }
+
+  /// <summary>The remoting endpoint for the temporary session that Credential opens.</summary>
+  [Parameter]
+  [ValidateNotNullOrEmpty]
+  public string? ConfigurationName { get; set; }
+
+  /// <summary>Runs the query through an existing PowerShell session supplied by the caller.</summary>
+  [Parameter]
+  [ValidateNotNull]
+  public PSSession? Session { get; set; }
+
+  /// <inheritdoc/>
+  protected override PSCredential? RemoteCredential => Credential;
+  /// <inheritdoc/>
+  protected override PSSession? RemoteSession => Session;
+  /// <inheritdoc/>
+  protected override string? RemoteConfigurationName => ConfigurationName;
+
   private readonly List<SessionInfo> _sessions = [];
 
+  /// <inheritdoc/>
   protected override void ProcessRecord()
   {
-    if (ParameterSetName == "BySessionInfo" && SessionInfo is not null)
+    if (SessionInfo is not null)
     {
       if (SessionInfo.State.IsInactive())
       {
@@ -50,54 +65,27 @@ public class GetTerminalClientInfo : PSCmdlet
         return;
       }
       _sessions.Add(SessionInfo);
+      return;
     }
-    else if (ParameterSetName == "ByManual" && ComputerName is not null)
+
+    // Without session state, always try.
+    _sessions.Add(new SessionInfo
     {
-      // We don't have state info, so always try
-      _sessions.Add(new SessionInfo {
-        ComputerName = ComputerName,
-        SessionId = SessionId
-      });
-    }
+      ComputerName = string.IsNullOrEmpty(ComputerName) ? DefaultComputerName : ComputerName,
+      SessionId = SessionId
+    });
   }
 
+  /// <inheritdoc/>
   protected override void EndProcessing()
   {
-    foreach (var group in _sessions.GroupBy(session => session.ComputerName, StringComparer.OrdinalIgnoreCase))
-    {
-      IntPtr server;
-      try
-      {
-        server = WtsNative.WTSOpenServerEx(group.Key);
-      }
-      catch (System.ComponentModel.Win32Exception error)
-      {
-        WriteError(new ErrorRecord(error, "GetTerminalClientInfo", ErrorCategory.InvalidOperation, group.Key));
-        continue;
-      }
-
-      try
-      {
-        foreach (var session in group)
-        {
-          ClientInfo info;
-          try
-          {
-            info = WtsNative.WTSQueryClientInfo(server, session.SessionId);
-          }
-          catch (Exception error) when (error is System.ComponentModel.Win32Exception or InvalidOperationException)
-          {
-            WriteError(new ErrorRecord(error, "GetTerminalClientInfo", ErrorCategory.InvalidOperation, session));
-            continue;
-          }
-
-          WriteObject(info);
-        }
-      }
-      finally
-      {
-        WtsNative.WTSCloseServer(server);
-      }
-    }
+    RunPerSession(
+      _sessions,
+      "GetTerminalClientInfo",
+      WtsEndpoint.GetClientInfo,
+      "Client",
+      new Hashtable(),
+      record => RemoteWtsTarget.Rehydrate<ClientInfo>(record),
+      (_, info) => WriteObject(info));
   }
 }

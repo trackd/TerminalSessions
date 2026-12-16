@@ -227,6 +227,118 @@ Describe 'Session action confirmation' {
         $result = & $Command -ComputerName ':' -SessionId 2147483646 -Force -ErrorAction Stop
         $result | Should -BeNullOrEmpty
     }
+
+    It '<Command> still prompts when -Confirm is explicit with -Force' -TestCases @(
+        @{ Command = 'Disconnect-TerminalSession' }
+        @{ Command = 'Remove-TerminalSession' }
+    ) {
+        param($Command)
+
+        # A hostless runspace cannot prompt, so asking for confirmation fails instead of acting.
+        $shell = [powershell]::Create()
+        try {
+            $null = $shell.AddCommand('Import-Module').AddParameter('Name', $moduleManifest).AddStatement()
+            $null = $shell.AddCommand($Command).AddParameter('ComputerName', ':').AddParameter('SessionId', [uint32]2147483646).
+                AddParameter('Force').AddParameter('Confirm')
+            $result = $shell.Invoke()
+            $result | Should -BeNullOrEmpty
+            $shell.Streams.Error.FullyQualifiedErrorId | Should -BeLike 'HostFunctionNotImplemented*'
+        }
+        finally {
+            $shell.Dispose()
+        }
+    }
+}
+
+Describe 'Remote target parameters' {
+    It '<Command> rejects -Credential with -Session' -TestCases @(
+        @{ Command = 'Get-TerminalInfo' }
+        @{ Command = 'Get-TerminalClientInfo' }
+        @{ Command = 'Disconnect-TerminalSession' }
+        @{ Command = 'Remove-TerminalSession' }
+    ) {
+        param($Command)
+
+        $credential = [pscredential]::new('user', (ConvertTo-SecureString 'unused' -AsPlainText -Force))
+        $session = New-MockObject -Type ([System.Management.Automation.Runspaces.PSSession])
+        $force = if ($Command -like '*-TerminalSession') { @{ Force = $true } } else { @{} }
+        { & $Command -SessionId 2147483646 -Credential $credential -Session $session @force -ErrorAction Stop } |
+            Should -Throw '*either -Credential or -Session*'
+    }
+
+    It '<Command> requires -Credential for -ConfigurationName' -TestCases @(
+        @{ Command = 'Get-TerminalInfo' }
+        @{ Command = 'Disconnect-TerminalSession' }
+    ) {
+        param($Command)
+
+        $force = if ($Command -like '*-TerminalSession') { @{ Force = $true } } else { @{} }
+        { & $Command -SessionId 2147483646 -ConfigurationName 'Microsoft.PowerShell' @force -ErrorAction Stop } |
+            Should -Throw '*ConfigurationName*'
+    }
+}
+
+Describe 'WTS calls through a PowerShell session' {
+    BeforeAll {
+        $remote = $null
+        if ($PSVersionTable.PSEdition -eq 'Core') {
+            # A Windows PowerShell child process exercises the same transport without WinRM.
+            $remote = New-PSSession -UseWindowsPowerShell -ErrorAction SilentlyContinue
+        }
+    }
+
+    AfterAll {
+        if ($remote) { Remove-PSSession -Session $remote }
+    }
+
+    It 'matches the direct session list' {
+        if (-not $remote) {
+            Set-ItResult -Skipped -Because 'Windows PowerShell sessions need PowerShell 7'
+            return
+        }
+
+        $direct = @(Get-TerminalSession -Simple | Sort-Object SessionId)
+        $viaSession = @(Get-TerminalSession -Session $remote -Simple -ErrorAction Stop | Sort-Object SessionId)
+        $viaSession.SessionId | Should -Be $direct.SessionId
+        $viaSession.UserName | Should -Be $direct.UserName
+        if ($viaSession) {
+            $viaSession[0] | Should -BeOfType ([TerminalSessions.SessionInfo])
+            $viaSession[0].ComputerName | Should -Be $remote.ComputerName
+        }
+    }
+
+    It 'returns typed details through the session' {
+        if (-not $remote -or $localSessions.Count -eq 0) {
+            Set-ItResult -Skipped -Because 'No Windows PowerShell session or interactive user session is available'
+            return
+        }
+
+        $session = Get-TerminalSession -Session $remote -ErrorAction Stop | Select-Object -First 1
+        $session | Should -BeOfType ([TerminalSessions.SessionInfoExtra])
+        $session.State | Should -BeOfType ([TerminalSessions.WtsConnectState])
+
+        $info = $session | Get-TerminalInfo -Session $remote -ErrorAction Stop
+        $info | Should -BeOfType ([TerminalSessions.WTSInfo])
+        $info.SessionId | Should -Be $session.SessionId
+    }
+
+    It 'reports per-session failures from the remote endpoint' {
+        if (-not $remote) {
+            Set-ItResult -Skipped -Because 'Windows PowerShell sessions need PowerShell 7'
+            return
+        }
+
+        $result = Send-TerminalMessage -Session $remote -SessionId 2147483646 -Title 'Test title' -Body 'Test body' -ErrorAction Stop
+        $result | Should -BeOfType ([TerminalSessions.SendMessageResult])
+        $result.Success | Should -BeFalse
+        $result.NativeErrorCode | Should -Not -Be 0
+        $result.ComputerName | Should -Be $remote.ComputerName
+
+        $failure = $null
+        Get-TerminalInfo -Session $remote -SessionId 2147483646 -ErrorAction SilentlyContinue -ErrorVariable failure
+        $failure | Should -Not -BeNullOrEmpty
+        $failure[0].Exception | Should -BeOfType ([System.ComponentModel.Win32Exception])
+    }
 }
 
 Describe 'Send-TerminalMessage failure results' {

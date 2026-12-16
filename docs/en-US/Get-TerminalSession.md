@@ -17,7 +17,7 @@ Enumerates sessions on Windows Terminal Services hosts.
 
 ```
 Get-TerminalSession [[-ComputerName] <String[]>] [-Detailed] [-Simple] [-OnlineOnly] [-State <WtsConnectState>]
- [-Credential <PSCredential>] [<CommonParameters>]
+ [-Credential <PSCredential>] [-ConfigurationName <String>] [<CommonParameters>]
 ```
 
 ### BySession
@@ -32,7 +32,7 @@ Get-TerminalSession -Session <PSSession> [-Detailed] [-Simple] [-OnlineOnly] [-S
 The Get-TerminalSession cmdlet retrieves all active and disconnected sessions on one or more Windows Terminal Services hosts.
 It uses the WTSEnumerateSessionsExW API to query session information including session ID, state, user name, domain, client information, idle time, and logon time when available.
 
-Credential opens a temporary PowerShell connection and runs a local WTS query on the target.
+Credential opens one temporary PowerShell session per computer, runs a local WTS query on the target, and removes the session when the command ends. Without Credential or Session, the cmdlet calls the WTS API directly.
 Session runs the same query through an existing PSSession, which remains open for later calls.
 The remote PowerShell endpoint must support remoting and allow FullLanguage. The query loads the local TerminalSessions binary into the remote PowerShell process as needed, without installing a module or copying a DLL to disk. Restricted endpoints such as JEA and hosts whose application-control policy blocks in-memory assembly loading cannot use this query path.
 The account needs access to the PowerShell endpoint and permission to enumerate WTS sessions.
@@ -117,6 +117,22 @@ Accept pipeline input: True (ByPropertyName, ByValue)
 Accept wildcard characters: False
 ```
 
+### -ConfigurationName
+
+The remoting endpoint for the temporary session that Credential opens, such as Microsoft.PowerShell or PowerShell.7.
+Requires Credential.
+
+```yaml
+Type: String
+Parameter Sets: ByComputerName
+Aliases:
+
+Required: False
+Position: Named
+Default value: None
+Accept pipeline input: False
+Accept wildcard characters: False
+```
 ### -Credential
 
 Specifies the credential for the remote PowerShell connection. Use Get-Credential to create it.
