@@ -9,7 +9,9 @@ namespace TerminalSessions.Cmdlets;
 /// <summary>
 /// <para type="description">Enumerates all the sessions available on Windows hosts through the WTSEnumerateSessionsExW API.</para>
 /// </summary>
-[Cmdlet(VerbsCommon.Get, "TerminalSession", DefaultParameterSetName = "ByComputerName")]
+[Cmdlet(VerbsCommon.Get, "TerminalSession",
+  HelpUri = "https://x64.se/TerminalSessions/cmdlets/get-terminalsession/",
+  DefaultParameterSetName = "ByComputerName")]
 [Alias("Get-WTSSession", "gts")]
 [OutputType(typeof(SessionInfo), typeof(SessionInfoExtra))]
 public class GetTerminalSession : WtsCmdlet {

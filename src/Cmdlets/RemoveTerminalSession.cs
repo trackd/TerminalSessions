@@ -11,6 +11,7 @@ namespace TerminalSessions.Cmdlets;
 /// </summary>
 [Cmdlet(
   VerbsCommon.Remove, "TerminalSession",
+  HelpUri = "https://x64.se/TerminalSessions/cmdlets/remove-terminalsession/",
   SupportsShouldProcess = true,
   ConfirmImpact = ConfirmImpact.High,
   DefaultParameterSetName = "BySessionInfo"

@@ -1,7 +1,7 @@
 ---
 external help file: TerminalSessions.dll-Help.xml
 Module Name: TerminalSessions
-online version: https://github.com/trackd/TerminalSessions/blob/main/docs/en-US/Disconnect-TerminalSession.md
+online version: https://x64.se/TerminalSessions/cmdlets/disconnect-terminalsession/
 schema: 2.0.0
 ---
 

@@ -10,7 +10,9 @@ namespace TerminalSessions.Cmdlets;
 /// <para type="synopsis">Retrieves client information for a session on a Windows host.</para>
 /// <para type="description">Retrieves client information for a session on a Windows host through the WTSQueryClientInfo API.</para>
 /// </summary>
-[Cmdlet(VerbsCommon.Get, "TerminalClientInfo", DefaultParameterSetName = "BySessionInfo")]
+[Cmdlet(VerbsCommon.Get, "TerminalClientInfo",
+  HelpUri = "https://x64.se/TerminalSessions/cmdlets/get-terminalclientinfo/",
+  DefaultParameterSetName = "BySessionInfo")]
 [Alias("Get-WTSClientInfo", "gtc")]
 [OutputType(typeof(ClientInfo))]
 public class GetTerminalClientInfo : WtsCmdlet {

@@ -1,7 +1,7 @@
 ---
 external help file: TerminalSessions.dll-Help.xml
 Module Name: TerminalSessions
-online version: https://github.com/trackd/TerminalSessions/blob/main/docs/en-US/Remove-TerminalSession.md
+online version: https://x64.se/TerminalSessions/cmdlets/remove-terminalsession/
 schema: 2.0.0
 ---
 

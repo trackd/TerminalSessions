@@ -10,6 +10,7 @@ namespace TerminalSessions.Cmdlets;
 /// </summary>
 [Cmdlet(
   VerbsCommunications.Disconnect, "TerminalSession",
+  HelpUri = "https://x64.se/TerminalSessions/cmdlets/disconnect-terminalsession/",
   SupportsShouldProcess = true,
   ConfirmImpact = ConfirmImpact.High,
   DefaultParameterSetName = "BySessionInfo"
