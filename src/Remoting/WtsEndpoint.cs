@@ -14,12 +14,16 @@ public static class WtsEndpoint {
   public const int MaxConcurrentSends = 16;
 
   /// <summary>Enumerates user sessions. A negative state applies no state filter.</summary>
-  public static SessionInfo[] GetSessions(string? computerName, bool simple, bool onlineOnly, int state) {
+  public static SessionInfo[] GetSessions(string? computerName, bool simple, bool onlineOnly, int state)
+    => GetSessions(computerName, simple, onlineOnly, state, parallel: false);
+
+  /// <summary>Enumerates user sessions and optionally runs detailed lookups concurrently.</summary>
+  public static SessionInfo[] GetSessions(string? computerName, bool simple, bool onlineOnly, int state, bool parallel) {
     WtsConnectState? filter = state < 0 ? null : (WtsConnectState)state;
     string label = string.IsNullOrEmpty(computerName) ? Environment.MachineName : computerName!;
-    return UseServer(computerName, server => simple
-      ? WtsNative.WTSEnumerateSessionsExtra(server, label, onlineOnly, filter)
-      : WtsNative.WTSEnumerateSessionsWithDetails(server, label, onlineOnly, filter));
+    return UseServer<SessionInfo[]>(computerName, server => simple
+      ? WtsNative.EnumerateSessions<SessionInfo>(server, label, onlineOnly, filter, includeDetails: false)
+      : WtsNative.EnumerateSessions<SessionInfoExtra>(server, label, onlineOnly, filter, parallel));
   }
 
   /// <summary>Returns one <see cref="WTSInfo"/> or <see cref="WtsError"/> per session, in input order.</summary>

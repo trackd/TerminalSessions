@@ -12,6 +12,21 @@ BeforeAll {
 }
 
 Describe 'Get-TerminalSession basic enumeration' {
+    It 'honors the verbose switch and preference' {
+        $VerbosePreference = 'SilentlyContinue'
+        $quietRecords = @(Get-TerminalSession -ErrorAction Stop 4>&1)
+        $explicitRecords = @(Get-TerminalSession -Verbose -ErrorAction Stop 4>&1)
+
+        $VerbosePreference = 'Continue'
+        $inheritedRecords = @(Get-TerminalSession -ErrorAction Stop 4>&1)
+        $suppressedRecords = @(Get-TerminalSession -Verbose:$false -ErrorAction Stop 4>&1)
+
+        ($quietRecords | Where-Object { $_ -is [System.Management.Automation.VerboseRecord] }) | Should -BeNullOrEmpty
+        ($explicitRecords | Where-Object { $_ -is [System.Management.Automation.VerboseRecord] }) | Should -Not -BeNullOrEmpty
+        ($inheritedRecords | Where-Object { $_ -is [System.Management.Automation.VerboseRecord] }) | Should -Not -BeNullOrEmpty
+        ($suppressedRecords | Where-Object { $_ -is [System.Management.Automation.VerboseRecord] }) | Should -BeNullOrEmpty
+    }
+
     It 'queries the local WTS server even when it has no user sessions' {
         { Get-TerminalSession -ErrorAction Stop } | Should -Not -Throw
     }
@@ -53,6 +68,7 @@ Describe 'Get-TerminalSession basic enumeration' {
         $session = Get-TerminalSession -Simple -Detailed -State $state -ErrorAction Stop | Select-Object -First 1
         $session | Should -BeOfType ([TerminalSessions.SessionInfo])
         $session.State | Should -Be $state
+        $session.ClientName | Should -BeNullOrEmpty
         $session.PSObject.Properties['IdleTime'] | Should -BeNullOrEmpty
         $session.PSObject.Properties['LogonTime'] | Should -BeNullOrEmpty
     }

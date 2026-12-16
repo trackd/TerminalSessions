@@ -40,7 +40,6 @@
           <TableColumnHeader><Label>SessionName</Label></TableColumnHeader>
           <TableColumnHeader><Label>State</Label></TableColumnHeader>
           <TableColumnHeader><Label>User</Label></TableColumnHeader>
-          <TableColumnHeader><Label>ClientName</Label></TableColumnHeader>
         </TableHeaders>
         <TableRowEntries><TableRowEntry><TableColumnItems>
           <TableColumnItem><PropertyName>ComputerName</PropertyName></TableColumnItem>
@@ -48,7 +47,6 @@
           <TableColumnItem><PropertyName>SessionName</PropertyName></TableColumnItem>
           <TableColumnItem><ScriptBlock>[TerminalSessions.SessionFormat]::State($_.State)</ScriptBlock></TableColumnItem>
           <TableColumnItem><ScriptBlock>[TerminalSessions.SessionFormat]::User($_.DomainName, $_.UserName)</ScriptBlock></TableColumnItem>
-          <TableColumnItem><PropertyName>ClientName</PropertyName></TableColumnItem>
         </TableColumnItems></TableRowEntry></TableRowEntries>
       </TableControl>
     </View>

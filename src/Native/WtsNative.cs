@@ -19,7 +19,6 @@ public static class WtsNative {
   /// <summary>Constant representing any session ID.</summary>
   public const uint WTS_ANY_SESSION = 0xFFFFFFFF;
 
-  // Per-session lookups on a remote server are network round trips, so run a few at once.
   private const int MaxConcurrentQueries = 4;
 
   #region Server Connection Management
@@ -63,8 +62,9 @@ public static class WtsNative {
     IntPtr serverHandle, string serverName, bool onlineOnly, WtsConnectState? state)
     => EnumerateSessions<SessionInfoExtra>(serverHandle, serverName, onlineOnly, state);
 
-  private static TSession[] EnumerateSessions<TSession>(
-    IntPtr serverHandle, string serverName, bool onlineOnly, WtsConnectState? state)
+  internal static TSession[] EnumerateSessions<TSession>(
+    IntPtr serverHandle, string serverName, bool onlineOnly, WtsConnectState? state,
+    bool parallel = false, bool includeDetails = true)
     where TSession : SessionInfo, new() {
     int level = 1;
     if (!WtsInterop.WTSEnumerateSessionsExW(serverHandle, ref level, 0, out IntPtr rawInfo, out int count))
@@ -108,15 +108,18 @@ public static class WtsNative {
         WtsInterop.WTSFreeMemoryExW((int)WTS_TYPE_CLASS.WTSTypeSessionInfoLevel1, rawInfo, count);
     }
 
-    // The enumeration buffer is freed before the per-session lookups start.
-    if (sessions.Length > 1 && serverHandle != WTS_CURRENT_SERVER_HANDLE) {
+    // The basic cmdlet query only needs the enumeration.
+    if (!includeDetails)
+      return sessions;
+
+    if (parallel && sessions.Length > 1 && serverHandle != WTS_CURRENT_SERVER_HANDLE) {
       var options = new ParallelOptions { MaxDegreeOfParallelism = MaxConcurrentQueries };
       Parallel.For(0, sessions.Length, options, index => AddSessionDetails(serverHandle, sessions[index]));
+      return sessions;
     }
-    else {
-      foreach (var session in sessions)
-        AddSessionDetails(serverHandle, session);
-    }
+
+    foreach (var session in sessions)
+      AddSessionDetails(serverHandle, session);
 
     return sessions;
   }
@@ -238,9 +241,11 @@ public static class WtsNative {
   public static string? QuerySessionInfoString(IntPtr hServer, uint sessionId, WTS_INFO_CLASS wtsInfoClass) {
     if (!WtsInterop.WTSQuerySessionInformation(hServer, sessionId, wtsInfoClass, out IntPtr buffer, out uint bytesReturned))
       return null;
+
     try {
-      if (buffer == IntPtr.Zero || bytesReturned < sizeof(char))
+      if (buffer == IntPtr.Zero || bytesReturned < sizeof(char) || bytesReturned % sizeof(char) != 0)
         return null;
+
       // The buffer includes the terminator. Stop at the first NUL within the returned size.
       return WtsHelpers.ReadFixedString(buffer, 0, checked((int)(bytesReturned / sizeof(char))));
     }
