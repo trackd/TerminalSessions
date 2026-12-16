@@ -412,14 +412,63 @@ Describe 'Session filters and native client addresses' {
         $decode.Invoke($null, @([byte[]]::new(20), [System.Net.Sockets.AddressFamily]::Pup)) | Should -BeNullOrEmpty
     }
 
-    It 'converts FILETIME values to local time with the rules for that date' {
+    It 'uses the offset at the current time, not at the logon date, like quser (<Case>)' -TestCases @(
+        # Issue 1: in standard time, a logon from daylight saving time shifts by today's offset.
+        @{ Case = 'CST now, logon in CDT'; Zone = 'Central Standard Time'; Now = '2025-12-12T18:00:00Z'; Logon = '2025-10-30T14:00:00Z'; Expected = '2025-10-30T08:00:00' }
+        @{ Case = 'CDT now, logon in CST'; Zone = 'Central Standard Time'; Now = '2026-07-01T18:00:00Z'; Logon = '2026-01-15T14:00:00Z'; Expected = '2026-01-15T09:00:00' }
+        @{ Case = 'CET now, logon in CEST'; Zone = 'W. Europe Standard Time'; Now = '2026-12-16T10:00:00Z'; Logon = '2026-07-01T12:00:00Z'; Expected = '2026-07-01T13:00:00' }
+        @{ Case = 'CEST now, logon in CET'; Zone = 'W. Europe Standard Time'; Now = '2026-07-01T10:00:00Z'; Logon = '2026-01-15T12:00:00Z'; Expected = '2026-01-15T14:00:00' }
+        @{ Case = 'same offset'; Zone = 'W. Europe Standard Time'; Now = '2026-12-16T10:00:00Z'; Logon = '2026-12-14T01:33:52Z'; Expected = '2026-12-14T02:33:52' }
+        @{ Case = 'UTC'; Zone = 'UTC'; Now = '2026-07-01T10:00:00Z'; Logon = '2026-01-15T12:00:00Z'; Expected = '2026-01-15T12:00:00' }
+    ) {
+        param($Zone, $Now, $Logon, $Expected)
+
         $helper = [TerminalSessions.WtsNative].Assembly.GetType('TerminalSessions.Native.WtsHelpers', $true)
-        $convert = $helper.GetMethod('ConvertFileTimeToLocal', [System.Reflection.BindingFlags]'Static, NonPublic')
-        $utc = [datetime]::new(2026, 7, 1, 12, 0, 0, [System.DateTimeKind]::Utc)
-        $local = $convert.Invoke($null, @($utc.ToFileTimeUtc()))
+        $convert = $helper.GetMethod('ConvertFileTimeToLocal', [System.Reflection.BindingFlags]'Static, NonPublic', $null,
+            [type[]]@([long], [System.TimeZoneInfo], [datetime]), $null)
+        $culture = [cultureinfo]::InvariantCulture
+        $utcStyle = [System.Globalization.DateTimeStyles]'AdjustToUniversal, AssumeUniversal'
+        $nowUtc = [datetime]::Parse($Now, $culture, $utcStyle)
+        $logonUtc = [datetime]::Parse($Logon, $culture, $utcStyle)
+        $zoneInfo = [System.TimeZoneInfo]::FindSystemTimeZoneById($Zone)
+
+        $local = $convert.Invoke($null, @($logonUtc.ToFileTimeUtc(), $zoneInfo, $nowUtc))
         $local.Kind | Should -Be ([System.DateTimeKind]::Local)
-        $local | Should -Be $utc.ToLocalTime()
-        $convert.Invoke($null, @([long]0)) | Should -BeNullOrEmpty
+        $local.ToString('s', $culture) | Should -Be $Expected
+    }
+
+    It 'converts with the local zone and the current time by default' {
+        $helper = [TerminalSessions.WtsNative].Assembly.GetType('TerminalSessions.Native.WtsHelpers', $true)
+        $convert = $helper.GetMethod('ConvertFileTimeToLocal', [System.Reflection.BindingFlags]'Static, NonPublic', $null, [type[]]@([long]), $null)
+        $logonUtc = [datetime]::new(2026, 7, 1, 12, 0, 0, [System.DateTimeKind]::Utc)
+        $offset = [System.TimeZoneInfo]::Local.GetUtcOffset([datetime]::UtcNow)
+
+        $local = $convert.Invoke($null, @($logonUtc.ToFileTimeUtc()))
+        $local.Kind | Should -Be ([System.DateTimeKind]::Local)
+        $local.Ticks | Should -Be ($logonUtc + $offset).Ticks
+    }
+
+    It 'returns nothing for unset or out-of-range FILETIME values' -TestCases @(
+        @{ FileTime = [long]0 }
+        @{ FileTime = [long]-1 }
+        @{ FileTime = [long]::MaxValue }
+    ) {
+        param($FileTime)
+
+        $helper = [TerminalSessions.WtsNative].Assembly.GetType('TerminalSessions.Native.WtsHelpers', $true)
+        $convert = $helper.GetMethod('ConvertFileTimeToLocal', [System.Reflection.BindingFlags]'Static, NonPublic', $null, [type[]]@([long]), $null)
+        $convert.Invoke($null, @($FileTime)) | Should -BeNullOrEmpty
+    }
+
+    It 'returns the same local logon time from every query path' {
+        $session = Get-TerminalSession -ErrorAction Stop | Where-Object LogonTime | Select-Object -First 1
+        if (-not $session) {
+            Set-ItResult -Skipped -Because 'No session with a logon time is available'
+            return
+        }
+
+        $session.LogonTime.Kind | Should -Be ([System.DateTimeKind]::Local)
+        ($session | Get-TerminalInfo -ErrorAction Stop).LogonTime | Should -Be $session.LogonTime
     }
 }
 

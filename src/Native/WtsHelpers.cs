@@ -46,12 +46,30 @@ internal static class WtsHelpers {
   internal static IPAddress? ParseAddressText(string text)
     => IPAddress.TryParse(text, out var address) ? address : null;
 
-  /// <summary>Converts a FILETIME in UTC to local time, honoring the daylight saving rules for that date.</summary>
-  internal static DateTime? ConvertFileTimeToLocal(long fileTime) {
+  /// <summary>
+  /// Converts a FILETIME in UTC to local time using today's UTC offset, as quser does.
+  /// </summary>
+  internal static DateTime? ConvertFileTimeToLocal(long fileTime)
+    => ConvertFileTimeToLocal(fileTime, TimeZoneInfo.Local, DateTime.UtcNow);
+
+  /// <summary>
+  /// Converts a FILETIME in UTC to local time using the offset that <paramref name="zone"/> has at
+  /// <paramref name="utcNow"/>, not the offset at the FILETIME's own date.
+  /// </summary>
+  /// <remarks>
+  /// This deliberately matches quser, so a logon from before a daylight saving change shows the
+  /// same time in both tools. See https://github.com/trackd/TerminalSessions/issues/1.
+  /// </remarks>
+  internal static DateTime? ConvertFileTimeToLocal(long fileTime, TimeZoneInfo zone, DateTime utcNow) {
     // Zero means the time is not set. Values past DateTime.MaxValue are not valid times.
     if (fileTime <= 0 || fileTime > MaxFileTime)
       return null;
-    return DateTime.FromFileTime(fileTime);
+
+    long ticks = DateTime.FromFileTimeUtc(fileTime).Ticks + zone.GetUtcOffset(utcNow).Ticks;
+    if (ticks < DateTime.MinValue.Ticks || ticks > DateTime.MaxValue.Ticks)
+      return null;
+    // The value is local wall-clock time, so mark it Local rather than Utc.
+    return new DateTime(ticks, DateTimeKind.Local);
   }
 
   private static readonly long MaxFileTime = DateTime.MaxValue.ToFileTimeUtc();
