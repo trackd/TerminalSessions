@@ -199,7 +199,7 @@ Accept wildcard characters: False
 
 ### -Parallel
 
-Runs up to four per-session lookups concurrently on a direct WTS connection. By default, lookups run one at a time. This switch applies to detailed queries. Simple only enumerates sessions.
+Runs up to four per-session lookups concurrently for detailed queries to a remote host over direct WTS. By default, lookups run one at a time. Simple only enumerates sessions.
 
 ```yaml
 Type: SwitchParameter
@@ -216,6 +216,8 @@ Accept wildcard characters: False
 ### -Simple
 
 Returns basic SessionInfo objects without looking up client names, idle times, or logon times.
+
+The ClientName property is always null and is omitted from the default table. Use the default detailed query if your script filters or groups sessions by client name.
 
 ```yaml
 Type: SwitchParameter
