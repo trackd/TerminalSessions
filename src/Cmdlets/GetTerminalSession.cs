@@ -12,8 +12,7 @@ namespace TerminalSessions.Cmdlets;
 [Cmdlet(VerbsCommon.Get, "TerminalSession", DefaultParameterSetName = "ByComputerName")]
 [Alias("Get-WTSSession", "gts")]
 [OutputType(typeof(SessionInfo), typeof(SessionInfoExtra))]
-public class GetTerminalSession : WtsCmdlet
-{
+public class GetTerminalSession : WtsCmdlet {
   /// <summary>
   /// <para type="description">A list of hosts to query the sessions for. Omit this parameter to check the local host.</para>
   /// </summary>
@@ -74,10 +73,8 @@ public class GetTerminalSession : WtsCmdlet
   protected override string? RemoteConfigurationName => ConfigurationName;
 
   /// <inheritdoc/>
-  protected override void ProcessRecord()
-  {
-    if (Session is not null)
-    {
+  protected override void ProcessRecord() {
+    if (Session is not null) {
       WriteSessions(Session.ComputerName);
       return;
     }
@@ -86,10 +83,8 @@ public class GetTerminalSession : WtsCmdlet
       WriteSessions(computerName);
   }
 
-  private void WriteSessions(string computerName)
-  {
-    try
-    {
+  private void WriteSessions(string computerName) {
+    try {
       int state = State.HasValue ? (int)State.Value : -1;
       IEnumerable<SessionInfo> sessions = IsRemote
         ? QueryRemoteSessions(computerName, state)
@@ -97,32 +92,26 @@ public class GetTerminalSession : WtsCmdlet
 
       WriteObject(sessions, true);
     }
-    catch (OperationCanceledException) when (StopToken.IsCancellationRequested)
-    {
+    catch (OperationCanceledException) when (StopToken.IsCancellationRequested) {
       throw new PipelineStoppedException();
     }
-    catch (PipelineStoppedException)
-    {
+    catch (PipelineStoppedException) {
       throw;
     }
-    catch (Exception error)
-    {
+    catch (Exception error) {
       WriteError(new ErrorRecord(error, "GetTerminalSession", ErrorCategory.InvalidOperation, computerName));
     }
   }
 
-  private SessionInfo[] QueryRemoteSessions(string computerName, int state)
-  {
-    var arguments = new Hashtable
-    {
+  private SessionInfo[] QueryRemoteSessions(string computerName, int state) {
+    var arguments = new Hashtable {
       ["Simple"] = Simple.IsPresent,
       ["OnlineOnly"] = OnlineOnly.IsPresent,
       ["State"] = state
     };
     var records = GetRemoteTarget(computerName).Invoke("Sessions", arguments, RemoteWtsTarget.DefaultTimeoutSeconds, StopToken);
     var sessions = new SessionInfo[records.Count];
-    for (int index = 0; index < records.Count; index++)
-    {
+    for (int index = 0; index < records.Count; index++) {
       SessionInfo session = Simple.IsPresent
         ? RemoteWtsTarget.Rehydrate<SessionInfo>(records[index])
         : RemoteWtsTarget.Rehydrate<SessionInfoExtra>(records[index]);

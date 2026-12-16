@@ -12,8 +12,7 @@ namespace TerminalSessions.Cmdlets;
 [Cmdlet(VerbsCommon.Get, "TerminalInfo", DefaultParameterSetName = "BySessionInfo")]
 [Alias("Get-WTSInfo", "gti")]
 [OutputType(typeof(WTSInfo))]
-public class GetTerminalInfo : WtsCmdlet
-{
+public class GetTerminalInfo : WtsCmdlet {
   /// <summary>
   /// <para type="description">The session info object returned from Get-WTSSession.</para>
   /// </summary>
@@ -54,18 +53,15 @@ public class GetTerminalInfo : WtsCmdlet
   private readonly List<SessionInfo> _sessions = [];
 
   /// <inheritdoc/>
-  protected override void ProcessRecord()
-  {
-    _sessions.Add(SessionInfo ?? new SessionInfo
-    {
+  protected override void ProcessRecord() {
+    _sessions.Add(SessionInfo ?? new SessionInfo {
       ComputerName = string.IsNullOrEmpty(ComputerName) ? DefaultComputerName : ComputerName,
       SessionId = SessionId
     });
   }
 
   /// <inheritdoc/>
-  protected override void EndProcessing()
-  {
+  protected override void EndProcessing() {
     RunPerSession(
       _sessions,
       "GetTerminalInfo",
@@ -73,6 +69,10 @@ public class GetTerminalInfo : WtsCmdlet
       "Info",
       new System.Collections.Hashtable(),
       record => RemoteWtsTarget.Rehydrate<WTSInfo>(record),
-      (_, info) => WriteObject(info));
+      (session, info) => {
+        // Label results with the computer name the caller used.
+        ((WTSInfo)info).ComputerName = session.ComputerName;
+        WriteObject(info);
+      });
   }
 }

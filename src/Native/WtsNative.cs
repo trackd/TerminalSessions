@@ -3,79 +3,49 @@ using System.Collections.Generic;
 using System.ComponentModel;
 using System.Net.Sockets;
 using System.Runtime.InteropServices;
-using System.Text;
+using System.Threading.Tasks;
 using TerminalSessions.Native;
+using static TerminalSessions.Native.WtsStructures;
 
 namespace TerminalSessions;
 
 /// <summary>
-/// High-level wrapper for Windows Terminal Services (WTS) API
-/// Provides managed access to WTS session management and querying
+/// Managed access to the Windows Terminal Services (WTS) API.
 /// </summary>
-public static class WtsNative
-{
-
-  /// <summary>
-  /// Represents the local terminal server handle
-  /// </summary>
+public static class WtsNative {
+  /// <summary>Represents the local terminal server handle.</summary>
   public static readonly IntPtr WTS_CURRENT_SERVER_HANDLE = IntPtr.Zero;
 
-  /// <summary>
-  /// Constant representing any session ID
-  /// </summary>
+  /// <summary>Constant representing any session ID.</summary>
   public const uint WTS_ANY_SESSION = 0xFFFFFFFF;
+
+  // Per-session lookups on a remote server are network round trips, so run a few at once.
+  private const int MaxConcurrentQueries = 4;
 
   #region Server Connection Management
 
-  /// <summary>
-  /// Opens a handle to the specified terminal server
-  /// </summary>
-  /// <param name="serverName">The name of the terminal server</param>
-  /// <returns>A handle to the terminal server</returns>
-  /// <exception cref="Win32Exception">Thrown when unable to open server connection</exception>
-  public static IntPtr WTSOpenServerEx(string serverName)
-  {
+  /// <summary>Opens a handle to the specified terminal server.</summary>
+  /// <exception cref="Win32Exception">Thrown when unable to open the server connection.</exception>
+  public static IntPtr WTSOpenServerEx(string serverName) {
     IntPtr handle = WtsInterop.WTSOpenServerExW(serverName);
     if (handle == IntPtr.Zero)
-    {
       throw new Win32Exception(Marshal.GetLastWin32Error());
-    }
     return handle;
   }
 
-  /// <summary>
-  /// Closes an open handle to a terminal server
-  /// </summary>
-  /// <param name="hServer">The server handle to close</param>
-  public static void WTSCloseServer(IntPtr hServer)
-  {
-    WtsInterop.WTSCloseServer(hServer);
-  }
+  /// <summary>Closes an open handle to a terminal server.</summary>
+  public static void WTSCloseServer(IntPtr hServer) => WtsInterop.WTSCloseServer(hServer);
 
-  /// <summary>
-  /// Logs off a specified terminal services session
-  /// </summary>
-  /// <param name="hServer">Handle to the terminal server</param>
-  /// <param name="SessionId">The session ID to log off</param>
-  /// <param name="bWait">Whether to wait for the logoff to complete</param>
-  /// <returns>True if successful, false otherwise</returns>
+  /// <summary>Logs off a session.</summary>
+  /// <returns>True if the call succeeded.</returns>
   public static bool WTSLogoffSession(IntPtr hServer, uint SessionId, bool bWait)
-  {
-    return WtsInterop.WTSLogoffSession(hServer, SessionId, bWait);
-  }
+    => WtsInterop.WTSLogoffSession(hServer, SessionId, bWait);
 
   #endregion
 
   #region Session Enumeration
 
-  /// <summary>
-  /// Enumerates terminal services sessions on the specified server
-  /// </summary>
-  /// <param name="serverHandle">Handle to the terminal server</param>
-  /// <param name="serverName">Name of the server for result population</param>
-  /// <returns>Array of SessionInfo objects</returns>
-  /// <exception cref="Win32Exception">Thrown when enumeration fails</exception>
-  /// <exception cref="InvalidOperationException">Thrown when unexpected API level is returned</exception>
+  /// <summary>Enumerates user sessions without idle and logon times.</summary>
   public static SessionInfo[] WTSEnumerateSessionsExtra(IntPtr serverHandle, string serverName)
     => WTSEnumerateSessionsExtra(serverHandle, serverName, onlineOnly: false, state: null);
 
@@ -95,260 +65,246 @@ public static class WtsNative
 
   private static TSession[] EnumerateSessions<TSession>(
     IntPtr serverHandle, string serverName, bool onlineOnly, WtsConnectState? state)
-    where TSession : SessionInfo, new()
-  {
+    where TSession : SessionInfo, new() {
     int level = 1;
     if (!WtsInterop.WTSEnumerateSessionsExW(serverHandle, ref level, 0, out IntPtr rawInfo, out int count))
       throw new Win32Exception(Marshal.GetLastWin32Error());
 
-    try
-    {
+    TSession[] sessions;
+    try {
       if (level != 1)
         throw new InvalidOperationException($"Expected level 1 but got level {level}.");
-      if (rawInfo == IntPtr.Zero)
+      if (rawInfo == IntPtr.Zero || count == 0)
         return [];
 
-      List<TSession> sessions = new(count);
-      int structSize = Marshal.SizeOf<WtsStructures.WTS_SESSION_INFO_1W>();
-      IntPtr current = rawInfo;
-
-      for (int i = 0; i < count; i++, current = IntPtr.Add(current, structSize))
-      {
-        var info = Marshal.PtrToStructure<WtsStructures.WTS_SESSION_INFO_1W>(current);
-        if (info.pUserName is null ||
-            (onlineOnly && info.State == WtsConnectState.Disconnected) ||
-            (state.HasValue && info.State != state.Value))
+      // Filter on the native fields first so skipped sessions allocate nothing.
+      var matches = new int[count];
+      int matched = 0;
+      for (int index = 0; index < count; index++) {
+        IntPtr entry = IntPtr.Add(rawInfo, index * SessionInfo1.Size);
+        var sessionState = (WtsConnectState)Marshal.ReadInt32(entry, SessionInfo1.State);
+        if (Marshal.ReadIntPtr(entry, SessionInfo1.UserName) == IntPtr.Zero ||
+            (onlineOnly && sessionState == WtsConnectState.Disconnected) ||
+            (state.HasValue && sessionState != state.Value))
           continue;
-
-        var session = new TSession
-        {
-          SessionId = info.SessionId,
-          State = info.State,
-          SessionName = info.pSessionName ?? string.Empty,
-          UserName = info.pUserName,
-          DomainName = info.pDomainName ?? string.Empty,
-          ComputerName = serverName
-        };
-
-        if (session is SessionInfoExtra detailed)
-        {
-          try
-          {
-            var timing = QueryRawSessionInfo(serverHandle, info.SessionId);
-            detailed.LogonTime = WtsHelpers.ConvertFileTimeToLocal(timing.LogonTimeUTC);
-            DateTime? lastInput = WtsHelpers.ConvertFileTimeToLocal(timing.LastInputTimeUTC);
-            DateTime? currentTime = WtsHelpers.ConvertFileTimeToLocal(timing.CurrentTimeUTC);
-            detailed.IdleTime = currentTime - lastInput;
-          }
-          catch (Exception error) when (error is Win32Exception or InvalidOperationException)
-          {
-            // The session may have ended since enumeration.
-          }
-        }
-
-        if (WtsHelpers.ShouldQueryClientName(info.State, info.pSessionName))
-          session.ClientName = QuerySessionInfoString(serverHandle, info.SessionId, WTS_INFO_CLASS.WTSClientName);
-
-        sessions.Add(session);
+        matches[matched++] = index;
       }
 
-      return sessions.ToArray();
+      sessions = new TSession[matched];
+      for (int index = 0; index < matched; index++) {
+        IntPtr entry = IntPtr.Add(rawInfo, matches[index] * SessionInfo1.Size);
+        sessions[index] = new TSession {
+          SessionId = (uint)Marshal.ReadInt32(entry, SessionInfo1.SessionId),
+          State = (WtsConnectState)Marshal.ReadInt32(entry, SessionInfo1.State),
+          SessionName = WtsHelpers.ReadString(Marshal.ReadIntPtr(entry, SessionInfo1.SessionName)),
+          UserName = WtsHelpers.ReadString(Marshal.ReadIntPtr(entry, SessionInfo1.UserName)),
+          DomainName = WtsHelpers.ReadString(Marshal.ReadIntPtr(entry, SessionInfo1.DomainName)),
+          ComputerName = serverName
+        };
+      }
     }
-    finally
-    {
+    finally {
       if (rawInfo != IntPtr.Zero)
         WtsInterop.WTSFreeMemoryExW((int)WTS_TYPE_CLASS.WTSTypeSessionInfoLevel1, rawInfo, count);
     }
+
+    // The enumeration buffer is freed before the per-session lookups start.
+    if (sessions.Length > 1 && serverHandle != WTS_CURRENT_SERVER_HANDLE) {
+      var options = new ParallelOptions { MaxDegreeOfParallelism = MaxConcurrentQueries };
+      Parallel.For(0, sessions.Length, options, index => AddSessionDetails(serverHandle, sessions[index]));
+    }
+    else {
+      foreach (var session in sessions)
+        AddSessionDetails(serverHandle, session);
+    }
+
+    return sessions;
+  }
+
+  private static void AddSessionDetails(IntPtr serverHandle, SessionInfo session) {
+    if (session is SessionInfoExtra detailed) {
+      IntPtr buffer = IntPtr.Zero;
+      try {
+        // Read only the three times. The session may have ended since enumeration.
+        if (TryQuery(serverHandle, session.SessionId, WTS_INFO_CLASS.WTSSessionInfo, WtsInfo.Size, out buffer)) {
+          long logon = Marshal.ReadInt64(buffer, WtsInfo.LogonTime);
+          detailed.LogonTime = WtsHelpers.ConvertFileTimeToLocal(logon);
+          detailed.IdleTime = WtsHelpers.GetIdleTime(
+            Marshal.ReadInt64(buffer, WtsInfo.LastInputTime),
+            Marshal.ReadInt64(buffer, WtsInfo.CurrentTime));
+        }
+      }
+      finally {
+        Free(buffer);
+      }
+    }
+
+    if (WtsHelpers.ShouldQueryClientName(session.State, session.SessionName))
+      session.ClientName = QuerySessionInfoString(serverHandle, session.SessionId, WTS_INFO_CLASS.WTSClientName);
   }
 
   #endregion
 
   #region Session Information Queries
 
-  /// <summary>
-  /// Queries client information for a specific session
-  /// </summary>
-  /// <param name="hServer">Handle to the terminal server</param>
-  /// <param name="sessionId">The session ID to query</param>
-  /// <returns>ClientInfo object with client details</returns>
-  /// <exception cref="Win32Exception">Thrown when query fails</exception>
-  public static ClientInfo WTSQueryClientInfo(IntPtr hServer, uint sessionId)
-  {
-    IntPtr buffer = IntPtr.Zero;
-
-    try
-    {
-      if (!WtsInterop.WTSQuerySessionInformation(hServer, sessionId, WTS_INFO_CLASS.WTSClientInfo, out buffer, out uint bytesReturned))
-      {
-        throw new Win32Exception(Marshal.GetLastWin32Error());
-      }
-
-      if (buffer == IntPtr.Zero || bytesReturned < Marshal.SizeOf<WtsStructures.WTSCLIENT>())
-        throw new InvalidOperationException("WTS returned an incomplete WTSCLIENT buffer.");
-
-      WtsStructures.WTSCLIENT rawClient = Marshal.PtrToStructure<WtsStructures.WTSCLIENT>(buffer);
-
-      return new ClientInfo {
-        ClientName = rawClient.ClientName ?? string.Empty,
-        Domain = rawClient.Domain ?? string.Empty,
-        UserName = rawClient.UserName ?? string.Empty,
-        WorkDirectory = rawClient.WorkDirectory ?? string.Empty,
-        InitialProgram = rawClient.InitialProgram ?? string.Empty,
-        EncryptionLevel = rawClient.EncryptionLevel,
-        ClientAddressFamily = (AddressFamily)rawClient.ClientAddressFamily,
-        ClientAddress = WtsHelpers.ConvertToIPAddress(rawClient.ClientAddress, (AddressFamily)rawClient.ClientAddressFamily),
-        HRes = rawClient.HRes,
-        VRes = rawClient.VRes,
-        ColorDepth = rawClient.ColorDepth,
-        ClientDirectory = rawClient.ClientDirectory ?? string.Empty,
-        ClientBuildNumber = rawClient.ClientBuildNumber,
-        ClientHardwareId = rawClient.ClientHardwareId,
-        ClientProductId = rawClient.ClientProductId,
-        OutBufCountHost = rawClient.OutBufCountHost,
-        OutBufCountClient = rawClient.OutBufCountClient,
-        OutBufLength = rawClient.OutBufLength,
-        DeviceId = rawClient.DeviceId ?? string.Empty,
+  /// <summary>Queries client information for a session.</summary>
+  /// <exception cref="Win32Exception">Thrown when the query fails.</exception>
+  public static ClientInfo WTSQueryClientInfo(IntPtr hServer, uint sessionId) {
+    IntPtr buffer = Query(hServer, sessionId, WTS_INFO_CLASS.WTSClientInfo, WtsClient.Size, "WTSCLIENTW");
+    ClientInfo info;
+    try {
+      var family = (AddressFamily)Marshal.ReadInt32(buffer, WtsClient.ClientAddressFamily);
+      info = new ClientInfo {
+        SessionId = sessionId,
+        ClientName = WtsHelpers.ReadFixedString(buffer, WtsClient.ClientName, WtsClient.ClientNameLength),
+        Domain = WtsHelpers.ReadFixedString(buffer, WtsClient.Domain, WtsClient.DomainLength),
+        UserName = WtsHelpers.ReadFixedString(buffer, WtsClient.UserName, WtsClient.UserNameLength),
+        WorkDirectory = WtsHelpers.ReadFixedString(buffer, WtsClient.WorkDirectory, WtsClient.PathLength),
+        InitialProgram = WtsHelpers.ReadFixedString(buffer, WtsClient.InitialProgram, WtsClient.PathLength),
+        EncryptionLevel = Marshal.ReadByte(buffer, WtsClient.EncryptionLevel),
+        ClientAddressFamily = family,
+        // The text form is only a fallback; WTSClientAddress below is the documented source.
+        ClientAddress = WtsHelpers.ParseAddressText(
+          WtsHelpers.ReadFixedString(buffer, WtsClient.ClientAddress, WtsClient.ClientAddressLength)),
+        HRes = (ushort)Marshal.ReadInt16(buffer, WtsClient.HRes),
+        VRes = (ushort)Marshal.ReadInt16(buffer, WtsClient.VRes),
+        ColorDepth = (ushort)Marshal.ReadInt16(buffer, WtsClient.ColorDepth),
+        ClientDirectory = WtsHelpers.ReadFixedString(buffer, WtsClient.ClientDirectory, WtsClient.PathLength),
+        ClientBuildNumber = (uint)Marshal.ReadInt32(buffer, WtsClient.ClientBuildNumber),
+        ClientHardwareId = (uint)Marshal.ReadInt32(buffer, WtsClient.ClientHardwareId),
+        ClientProductId = (ushort)Marshal.ReadInt16(buffer, WtsClient.ClientProductId),
+        OutBufCountHost = (ushort)Marshal.ReadInt16(buffer, WtsClient.OutBufCountHost),
+        OutBufCountClient = (ushort)Marshal.ReadInt16(buffer, WtsClient.OutBufCountClient),
+        OutBufLength = (ushort)Marshal.ReadInt16(buffer, WtsClient.OutBufLength),
+        DeviceId = WtsHelpers.ReadFixedString(buffer, WtsClient.DeviceId, WtsClient.PathLength)
       };
     }
-    finally
-    {
-      if (buffer != IntPtr.Zero)
-      {
-        WtsInterop.WTSFreeMemory(buffer);
+    finally {
+      Free(buffer);
+    }
+
+    // WTSCLIENTW does not reliably carry the address in a documented binary form.
+    IntPtr address = IntPtr.Zero;
+    try {
+      if (TryQuery(hServer, sessionId, WTS_INFO_CLASS.WTSClientAddress, ClientAddress.Size, out address)) {
+        var addressFamily = (AddressFamily)Marshal.ReadInt32(address, ClientAddress.AddressFamily);
+        byte[] bytes = new byte[ClientAddress.AddressLength];
+        Marshal.Copy(IntPtr.Add(address, ClientAddress.Address), bytes, 0, bytes.Length);
+        info.ClientAddressFamily = addressFamily;
+        info.ClientAddress = WtsHelpers.DecodeClientAddress(bytes, addressFamily);
       }
+    }
+    finally {
+      Free(address);
+    }
+
+    return info;
+  }
+
+  /// <summary>Queries detailed session information including timing and statistics.</summary>
+  /// <exception cref="Win32Exception">Thrown when the query fails.</exception>
+  public static WTSInfo? WTSQueryWTSINFO(IntPtr hServer, uint sessionId) {
+    IntPtr buffer = Query(hServer, sessionId, WTS_INFO_CLASS.WTSSessionInfo, WtsInfo.Size, "WTSINFOW");
+    try {
+      var state = (WtsConnectState)Marshal.ReadInt32(buffer, WtsInfo.State);
+      return new WTSInfo {
+        State = state,
+        SessionId = (uint)Marshal.ReadInt32(buffer, WtsInfo.SessionId),
+        IncomingBytes = (uint)Marshal.ReadInt32(buffer, WtsInfo.IncomingBytes),
+        OutgoingBytes = (uint)Marshal.ReadInt32(buffer, WtsInfo.OutgoingBytes),
+        IncomingFrames = (uint)Marshal.ReadInt32(buffer, WtsInfo.IncomingFrames),
+        OutgoingFrames = (uint)Marshal.ReadInt32(buffer, WtsInfo.OutgoingFrames),
+        IncomingCompressedBytes = (uint)Marshal.ReadInt32(buffer, WtsInfo.IncomingCompressedBytes),
+        OutgoingCompressedBy = (uint)Marshal.ReadInt32(buffer, WtsInfo.OutgoingCompressedBytes),
+        WinStationName = WtsHelpers.ReadFixedString(buffer, WtsInfo.WinStationName, WtsInfo.WinStationNameLength),
+        Domain = WtsHelpers.ReadFixedString(buffer, WtsInfo.Domain, WtsInfo.DomainLength),
+        UserName = WtsHelpers.ReadFixedString(buffer, WtsInfo.UserName, WtsInfo.UserNameLength),
+        ConnectTime = WtsHelpers.ConvertFileTimeToLocal(Marshal.ReadInt64(buffer, WtsInfo.ConnectTime)),
+        DisconnectTime = state == WtsConnectState.Disconnected
+          ? WtsHelpers.ConvertFileTimeToLocal(Marshal.ReadInt64(buffer, WtsInfo.DisconnectTime))
+          : null,
+        LastInputTime = WtsHelpers.ConvertFileTimeToLocal(Marshal.ReadInt64(buffer, WtsInfo.LastInputTime)),
+        LogonTime = WtsHelpers.ConvertFileTimeToLocal(Marshal.ReadInt64(buffer, WtsInfo.LogonTime)),
+        CurrentTime = WtsHelpers.ConvertFileTimeToLocal(Marshal.ReadInt64(buffer, WtsInfo.CurrentTime))
+      };
+    }
+    finally {
+      Free(buffer);
     }
   }
 
-  /// <summary>
-  /// Queries detailed session information including timing and statistics
-  /// </summary>
-  /// <param name="hServer">Handle to the terminal server</param>
-  /// <param name="sessionId">The session ID to query</param>
-  /// <returns>WTSInfo object with detailed session information, or null if query fails</returns>
-  public static WTSInfo? WTSQueryWTSINFO(IntPtr hServer, uint sessionId)
-  {
-    var rawInfo = QueryRawSessionInfo(hServer, sessionId);
-    return new WTSInfo {
-      State = rawInfo.State,
-      SessionId = rawInfo.SessionId,
-      IncomingBytes = rawInfo.IncomingBytes,
-      OutgoingBytes = rawInfo.OutgoingBytes,
-      IncomingFrames = rawInfo.IncomingFrames,
-      OutgoingFrames = rawInfo.OutgoingFrames,
-      IncomingCompressedBytes = rawInfo.IncomingCompressedBytes,
-      OutgoingCompressedBy = rawInfo.OutgoingCompressedBytes,
-      WinStationName = rawInfo.WinStationName,
-      Domain = rawInfo.Domain,
-      UserName = rawInfo.UserName,
-      ConnectTime = WtsHelpers.ConvertFileTimeToLocal(rawInfo.ConnectTimeUTC),
-      DisconnectTime = rawInfo.State == WtsConnectState.Disconnected ? WtsHelpers.ConvertFileTimeToLocal(rawInfo.DisconnectTimeUTC) : null,
-      LastInputTime = WtsHelpers.ConvertFileTimeToLocal(rawInfo.LastInputTimeUTC),
-      LogonTime = WtsHelpers.ConvertFileTimeToLocal(rawInfo.LogonTimeUTC),
-      CurrentTime = WtsHelpers.ConvertFileTimeToLocal(rawInfo.CurrentTimeUTC),
-    };
-  }
-
-  private static WtsStructures.WTSINFOW QueryRawSessionInfo(IntPtr hServer, uint sessionId)
-  {
-    IntPtr buffer = IntPtr.Zero;
-
-    try
-    {
-      if (!WtsInterop.WTSQuerySessionInformation(hServer, sessionId, WTS_INFO_CLASS.WTSSessionInfo, out buffer, out uint bytesReturned))
-      {
-        throw new Win32Exception(Marshal.GetLastWin32Error());
-      }
-
-      if (buffer == IntPtr.Zero || bytesReturned < Marshal.SizeOf<WtsStructures.WTSINFOW>())
-        throw new InvalidOperationException("WTS returned an incomplete WTSINFOW buffer.");
-
-      return Marshal.PtrToStructure<WtsStructures.WTSINFOW>(buffer);
-
-    }
-    finally
-    {
-      if (buffer != IntPtr.Zero)
-      {
-        WtsInterop.WTSFreeMemory(buffer);
-      }
-    }
-  }
-
-  /// <summary>
-  /// Queries a string value for a specific session information class
-  /// </summary>
-  /// <param name="hServer">Handle to the terminal server</param>
-  /// <param name="sessionId">The session ID to query</param>
-  /// <param name="wtsInfoClass">The information class to query</param>
-  /// <returns>The string value, or null if query fails</returns>
-  public static string? QuerySessionInfoString(IntPtr hServer, uint sessionId, WTS_INFO_CLASS wtsInfoClass)
-  {
-    IntPtr buffer = IntPtr.Zero;
-    try
-    {
-      if (!WtsInterop.WTSQuerySessionInformation(hServer, sessionId, wtsInfoClass, out buffer, out uint bytesReturned))
-      {
+  /// <summary>Queries a string information class for a session.</summary>
+  /// <returns>The string value, or null if the query fails.</returns>
+  public static string? QuerySessionInfoString(IntPtr hServer, uint sessionId, WTS_INFO_CLASS wtsInfoClass) {
+    if (!WtsInterop.WTSQuerySessionInformation(hServer, sessionId, wtsInfoClass, out IntPtr buffer, out uint bytesReturned))
+      return null;
+    try {
+      if (buffer == IntPtr.Zero || bytesReturned < sizeof(char))
         return null;
-      }
-      if (buffer == IntPtr.Zero || bytesReturned < sizeof(char) || bytesReturned % sizeof(char) != 0)
-        return null;
-
-      string? value = Marshal.PtrToStringUni(buffer, checked((int)(bytesReturned / sizeof(char))));
-      int terminator = value?.IndexOf('\0') ?? -1;
-      return terminator < 0 ? value : value!.Substring(0, terminator);
+      // The buffer includes the terminator. Stop at the first NUL within the returned size.
+      return WtsHelpers.ReadFixedString(buffer, 0, checked((int)(bytesReturned / sizeof(char))));
     }
-    finally
-    {
-      if (buffer != IntPtr.Zero)
-      {
-        WtsInterop.WTSFreeMemory(buffer);
-      }
+    finally {
+      Free(buffer);
     }
   }
-  /// <summary>
-  /// Disconnects a specified session
-  /// </summary>
-  /// <param name="serverName">The name of the terminal server</param>
-  /// <param name="sessionId">The session ID to disconnect</param>
-  /// <returns>0 if successful, otherwise Win32 error code</returns>
-  public static bool DisconnectSession(string serverName, uint sessionId)
-  {
-    IntPtr hServer = WtsInterop.WTSOpenServerExW(serverName);
-    if (hServer == IntPtr.Zero)
-    {
+
+  private static IntPtr Query(IntPtr hServer, uint sessionId, WTS_INFO_CLASS infoClass, int minimumSize, string structureName) {
+    if (!WtsInterop.WTSQuerySessionInformation(hServer, sessionId, infoClass, out IntPtr buffer, out uint bytesReturned))
       throw new Win32Exception(Marshal.GetLastWin32Error());
+    if (buffer == IntPtr.Zero || bytesReturned < minimumSize) {
+      Free(buffer);
+      throw new InvalidOperationException($"WTS returned an incomplete {structureName} buffer.");
     }
-    try
-    {
-      bool success = WtsInterop.WTSDisconnectSession(hServer, sessionId, true);
-      if (!success)
-      {
-        throw new Win32Exception(Marshal.GetLastWin32Error());
-      }
-      return success;
+    return buffer;
+  }
+
+  private static bool TryQuery(IntPtr hServer, uint sessionId, WTS_INFO_CLASS infoClass, int minimumSize, out IntPtr buffer) {
+    if (!WtsInterop.WTSQuerySessionInformation(hServer, sessionId, infoClass, out buffer, out uint bytesReturned)) {
+      buffer = IntPtr.Zero;
+      return false;
     }
-    finally
-    {
-      WtsInterop.WTSCloseServer(hServer);
+    return buffer != IntPtr.Zero && bytesReturned >= minimumSize;
+  }
+
+  private static void Free(IntPtr buffer) {
+    if (buffer != IntPtr.Zero)
+      WtsInterop.WTSFreeMemory(buffer);
+  }
+
+  #endregion
+
+  #region Session Actions
+
+  /// <summary>Disconnects a session on the named server and waits for the disconnect.</summary>
+  /// <exception cref="Win32Exception">Thrown when the call fails.</exception>
+  public static bool DisconnectSession(string serverName, uint sessionId) {
+    IntPtr server = WTSOpenServerEx(serverName);
+    try {
+      return WTSDisconnectSession(server, sessionId, true);
+    }
+    finally {
+      WTSCloseServer(server);
     }
   }
-  public static bool WTSDisconnectSession(IntPtr hServer, uint SessionId, bool bWait)
-  {
+
+  /// <summary>Disconnects a session.</summary>
+  /// <exception cref="Win32Exception">Thrown when the call fails.</exception>
+  public static bool WTSDisconnectSession(IntPtr hServer, uint SessionId, bool bWait) {
     if (!WtsInterop.WTSDisconnectSession(hServer, SessionId, bWait))
       throw new Win32Exception(Marshal.GetLastWin32Error());
     return true;
   }
-  /// <summary>
-  /// Shows a message box to a session and returns the user's response.
-  /// </summary>
-  /// <param name="hServer">hServer</param>
-  /// <param name="sessionId">The session ID to send the message to</param>
-  /// <param name="messageTitle">The message box title</param>
-  /// <param name="messageBody">The message box body</param>
-  /// <param name="type">MessageBoxType flags (buttons/icons)</param>
-  /// <param name="timeout">Timeout in seconds (0 = infinite)</param>
-  /// <param name="wait">Whether to wait for user response</param>
-  /// <returns>MessageBoxResult enum value</returns>
+
+  /// <summary>Shows a message box in a session and returns the response.</summary>
+  /// <param name="hServer">The server handle.</param>
+  /// <param name="sessionId">The session to show the message in.</param>
+  /// <param name="messageTitle">The message box title.</param>
+  /// <param name="messageBody">The message box body.</param>
+  /// <param name="type">The buttons and icon.</param>
+  /// <param name="timeout">Seconds to wait for a response; 0 waits indefinitely.</param>
+  /// <param name="wait">Whether to wait for the response.</param>
+  /// <exception cref="Win32Exception">Thrown when the call fails.</exception>
   public static MessageBoxResult SendMessage(
     IntPtr hServer,
     uint sessionId,
@@ -356,17 +312,17 @@ public static class WtsNative
     string messageBody,
     MessageBoxType type,
     int timeout = 0,
-    bool wait = true)
-  {
+    bool wait = true) {
     messageTitle ??= string.Empty;
     messageBody ??= string.Empty;
+    // The lengths are in bytes.
     bool success = WtsInterop.WTSSendMessage(
       hServer,
       sessionId,
       messageTitle,
-      Encoding.Unicode.GetByteCount(messageTitle),
+      messageTitle.Length * sizeof(char),
       messageBody,
-      Encoding.Unicode.GetByteCount(messageBody),
+      messageBody.Length * sizeof(char),
       type,
       timeout,
       out MessageBoxResult response,
@@ -377,21 +333,19 @@ public static class WtsNative
   }
 
   /// <summary>Submits a message without waiting for a response.</summary>
-  public static (bool, int) SendMessage(string serverName, uint sessionId, string messageTitle, string messageBody)
-  {
+  public static (bool, int) SendMessage(string serverName, uint sessionId, string messageTitle, string messageBody) {
     IntPtr server = WTSOpenServerEx(serverName);
-    try
-    {
+    try {
       var response = SendMessage(server, sessionId, messageTitle, messageBody, MessageBoxType.BUTTON_OK, wait: false);
       return (true, (int)response);
     }
-    finally
-    {
+    finally {
       WTSCloseServer(server);
     }
   }
 
   /// <summary>Sends a message and optionally waits for a response.</summary>
+  /// <returns>The response, or <see cref="MessageBoxResult.Failed"/> when the call fails.</returns>
   public static MessageBoxResult SendMessage(
     string serverName,
     uint sessionId,
@@ -399,19 +353,15 @@ public static class WtsNative
     string messageBody,
     MessageBoxType type,
     int timeout = 0,
-    bool wait = true)
-  {
+    bool wait = true) {
     IntPtr server = WTSOpenServerEx(serverName);
-    try
-    {
+    try {
       return SendMessage(server, sessionId, messageTitle, messageBody, type, timeout, wait);
     }
-    catch (Win32Exception)
-    {
+    catch (Win32Exception) {
       return MessageBoxResult.Failed;
     }
-    finally
-    {
+    finally {
       WTSCloseServer(server);
     }
   }

@@ -14,8 +14,7 @@ namespace TerminalSessions.Remoting;
 /// assembly once per runspace and then calls the endpoint in place, which is the only way to run
 /// the WTS P/Invoke code under an alternate credential.
 /// </summary>
-internal sealed class RemoteWtsTarget : IDisposable
-{
+internal sealed class RemoteWtsTarget : IDisposable {
   private const string AssemblyRequired = "TerminalSessions.AssemblyRequired";
   private static readonly string EndpointName = typeof(WtsEndpoint).AssemblyQualifiedName!;
   private static readonly Guid ModuleId = typeof(WtsEndpoint).Module.ModuleVersionId;
@@ -67,8 +66,7 @@ internal sealed class RemoteWtsTarget : IDisposable
   private readonly PSSession? _ownedSession;
   private bool _deployed;
 
-  private RemoteWtsTarget(Runspace runspace, string computerName, PSSession? ownedSession)
-  {
+  private RemoteWtsTarget(Runspace runspace, string computerName, PSSession? ownedSession) {
     _runspace = runspace;
     ComputerName = computerName;
     _ownedSession = ownedSession;
@@ -86,10 +84,8 @@ internal sealed class RemoteWtsTarget : IDisposable
 
   /// <summary>Opens a temporary session that <see cref="Dispose"/> removes.</summary>
   internal static RemoteWtsTarget Open(
-    CommandInvocationIntrinsics invocation, string computerName, PSCredential? credential, string? configurationName)
-  {
-    var options = new Hashtable
-    {
+    CommandInvocationIntrinsics invocation, string computerName, PSCredential? credential, string? configurationName) {
+    var options = new Hashtable {
       ["ComputerName"] = computerName,
       ["ErrorAction"] = "Stop"
     };
@@ -107,8 +103,7 @@ internal sealed class RemoteWtsTarget : IDisposable
   }
 
   /// <summary>Runs one endpoint operation and returns its output records.</summary>
-  internal IList<PSObject> Invoke(string operation, Hashtable arguments, int timeoutSeconds, CancellationToken token)
-  {
+  internal IList<PSObject> Invoke(string operation, Hashtable arguments, int timeoutSeconds, CancellationToken token) {
     // A temporary session never has the assembly, so it gets the bytes on the first call.
     // A caller's session may already have it from an earlier command, so ask first.
     bool sendAssembly = !_deployed && _ownedSession is not null;
@@ -121,8 +116,7 @@ internal sealed class RemoteWtsTarget : IDisposable
   }
 
   private IList<PSObject> InvokeScript(
-    string operation, Hashtable arguments, bool sendAssembly, int timeoutSeconds, CancellationToken token)
-  {
+    string operation, Hashtable arguments, bool sendAssembly, int timeoutSeconds, CancellationToken token) {
     token.ThrowIfCancellationRequested();
     if (_runspace.RunspaceStateInfo.State != RunspaceState.Opened)
       throw new InvalidOperationException($"The remote session to {ComputerName} is not open.");
@@ -140,10 +134,8 @@ internal sealed class RemoteWtsTarget : IDisposable
 
     var pending = shell.BeginInvoke();
     var elapsed = Stopwatch.StartNew();
-    while (!pending.AsyncWaitHandle.WaitOne(50))
-    {
-      if (token.IsCancellationRequested || elapsed.Elapsed.TotalSeconds >= timeoutSeconds)
-      {
+    while (!pending.AsyncWaitHandle.WaitOne(50)) {
+      if (token.IsCancellationRequested || elapsed.Elapsed.TotalSeconds >= timeoutSeconds) {
         shell.BeginStop(null, null);
         token.ThrowIfCancellationRequested();
         throw new TimeoutException($"The remote request to {ComputerName} exceeded {timeoutSeconds} seconds.");
@@ -152,8 +144,7 @@ internal sealed class RemoteWtsTarget : IDisposable
 
     token.ThrowIfCancellationRequested();
     var output = shell.EndInvoke(pending);
-    if (shell.HadErrors && shell.Streams.Error.Count > 0)
-    {
+    if (shell.HadErrors && shell.Streams.Error.Count > 0) {
       var error = shell.Streams.Error[0];
       throw new InvalidOperationException($"{ComputerName}: {error}", error.Exception);
     }
@@ -161,40 +152,41 @@ internal sealed class RemoteWtsTarget : IDisposable
   }
 
   /// <summary>Converts a remote record into a local object of the requested type.</summary>
-  internal static T Rehydrate<T>(PSObject record) where T : new()
-  {
+  internal static T Rehydrate<T>(PSObject record) where T : new() {
     if (record.BaseObject is T local)
       return local;
 
     var result = new T();
-    foreach (PropertyInfo property in typeof(T).GetProperties(BindingFlags.Public | BindingFlags.Instance))
-    {
-      if (property.GetSetMethod() is null)
-        continue;
+    foreach (var (property, target) in SettableProperties<T>.All) {
       object? value = record.Properties[property.Name]?.Value;
       if (value is null)
         continue;
-      property.SetValue(result, ConvertValue(value, property.PropertyType));
+      // Primitives such as uint, string and DateTime arrive with their own type.
+      property.SetValue(result, target.IsInstanceOfType(value) ? value : ConvertValue(value, target));
     }
     return result;
   }
 
+  // Reflected once per type rather than once per record.
+  private static class SettableProperties<T> {
+    internal static readonly (PropertyInfo Property, Type Target)[] All = [.. typeof(T)
+      .GetProperties(BindingFlags.Public | BindingFlags.Instance)
+      .Where(property => property.GetSetMethod() is not null)
+      .Select(property => (property, Nullable.GetUnderlyingType(property.PropertyType) ?? property.PropertyType))];
+  }
+
   /// <summary>Returns the error a remote endpoint reported for one session, if any.</summary>
-  internal static WtsError? AsError(PSObject record)
-  {
+  internal static WtsError? AsError(PSObject record) {
     if (record.BaseObject is WtsError local)
       return local;
-    foreach (string typeName in record.TypeNames)
-    {
+    foreach (string typeName in record.TypeNames) {
       if (typeName.EndsWith("TerminalSessions.WtsError", StringComparison.Ordinal))
         return Rehydrate<WtsError>(record);
     }
     return null;
   }
 
-  private static object? ConvertValue(object value, Type type)
-  {
-    Type target = Nullable.GetUnderlyingType(type) ?? type;
+  private static object? ConvertValue(object value, Type target) {
     // Remoting does not rehydrate IPAddress, but its text form round-trips.
     if (target == typeof(IPAddress))
       return IPAddress.TryParse(value.ToString(), out var address) ? address : null;
@@ -202,8 +194,7 @@ internal sealed class RemoteWtsTarget : IDisposable
   }
 
   /// <summary>Closes a temporary session. A caller's session stays open.</summary>
-  public void Dispose()
-  {
+  public void Dispose() {
     if (_ownedSession is null)
       return;
     // A stopped pipeline cannot run Remove-PSSession, so close the remote shell directly.

@@ -13,8 +13,7 @@ namespace TerminalSessions.Cmdlets;
 [Cmdlet(VerbsCommon.Get, "TerminalClientInfo", DefaultParameterSetName = "BySessionInfo")]
 [Alias("Get-WTSClientInfo", "gtc")]
 [OutputType(typeof(ClientInfo))]
-public class GetTerminalClientInfo : WtsCmdlet
-{
+public class GetTerminalClientInfo : WtsCmdlet {
   /// <summary>
   /// <para type="description">The session info object returned from Get-WTSSession.</para>
   /// </summary>
@@ -55,13 +54,10 @@ public class GetTerminalClientInfo : WtsCmdlet
   private readonly List<SessionInfo> _sessions = [];
 
   /// <inheritdoc/>
-  protected override void ProcessRecord()
-  {
-    if (SessionInfo is not null)
-    {
-      if (SessionInfo.State.IsInactive())
-      {
-        WriteVerbose($"Session {SessionInfo.SessionId} on {SessionInfo.ComputerName} has no client attached (State: {SessionInfo.State}). Skipping.");
+  protected override void ProcessRecord() {
+    if (SessionInfo is not null) {
+      if (SessionInfo.State.IsInactive() || TerminalSessions.Native.WtsHelpers.IsConsole(SessionInfo.SessionName)) {
+        WriteVerbose($"Session {SessionInfo.SessionId} on {SessionInfo.ComputerName} has no remote client (State: {SessionInfo.State}, SessionName: {SessionInfo.SessionName}). Skipping.");
         return;
       }
       _sessions.Add(SessionInfo);
@@ -69,16 +65,14 @@ public class GetTerminalClientInfo : WtsCmdlet
     }
 
     // Without session state, always try.
-    _sessions.Add(new SessionInfo
-    {
+    _sessions.Add(new SessionInfo {
       ComputerName = string.IsNullOrEmpty(ComputerName) ? DefaultComputerName : ComputerName,
       SessionId = SessionId
     });
   }
 
   /// <inheritdoc/>
-  protected override void EndProcessing()
-  {
+  protected override void EndProcessing() {
     RunPerSession(
       _sessions,
       "GetTerminalClientInfo",
@@ -86,6 +80,11 @@ public class GetTerminalClientInfo : WtsCmdlet
       "Client",
       new Hashtable(),
       record => RemoteWtsTarget.Rehydrate<ClientInfo>(record),
-      (_, info) => WriteObject(info));
+      (session, info) => {
+        var client = (ClientInfo)info;
+        client.ComputerName = session.ComputerName;
+        client.SessionId = session.SessionId;
+        WriteObject(client);
+      });
   }
 }

@@ -16,8 +16,7 @@ namespace TerminalSessions.Cmdlets;
 )]
 [Alias("Disconnect-WTSSession", "dcts")]
 [OutputType(typeof(bool))]
-public class DisconnectTerminalSession : WtsCmdlet
-{
+public class DisconnectTerminalSession : WtsCmdlet {
   /// <summary>
   /// The session info object returned from Get-WTSSession.
   /// </summary>
@@ -64,10 +63,8 @@ public class DisconnectTerminalSession : WtsCmdlet
   private readonly List<SessionInfo> _sessions = [];
 
   /// <inheritdoc/>
-  protected override void ProcessRecord()
-  {
-    SessionInfo session = SessionInfo ?? new SessionInfo
-    {
+  protected override void ProcessRecord() {
+    SessionInfo session = SessionInfo ?? new SessionInfo {
       ComputerName = string.IsNullOrEmpty(ComputerName) ? DefaultComputerName : ComputerName,
       SessionId = SessionId
     };
@@ -77,8 +74,7 @@ public class DisconnectTerminalSession : WtsCmdlet
   }
 
   /// <inheritdoc/>
-  protected override void EndProcessing()
-  {
+  protected override void EndProcessing() {
     bool wait = !MyInvocation.BoundParameters.ContainsKey(nameof(WaitForDisconnect)) || WaitForDisconnect.IsPresent;
     RunPerSession(
       _sessions,

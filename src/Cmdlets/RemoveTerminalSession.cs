@@ -17,8 +17,7 @@ namespace TerminalSessions.Cmdlets;
 )]
 [Alias("Remove-WTSSession", "rts")]
 [OutputType(typeof(bool), typeof(RemoveSessionResult))]
-public class RemoveTerminalSession : WtsCmdlet
-{
+public class RemoveTerminalSession : WtsCmdlet {
   /// <summary>
   /// <para type="description">The session info object returned from Get-WTSSession.</para>
   /// </summary>
@@ -68,10 +67,8 @@ public class RemoveTerminalSession : WtsCmdlet
   private readonly List<SessionInfo> _sessions = [];
 
   /// <inheritdoc/>
-  protected override void ProcessRecord()
-  {
-    SessionInfo session = SessionInfo ?? new SessionInfo
-    {
+  protected override void ProcessRecord() {
+    SessionInfo session = SessionInfo ?? new SessionInfo {
       ComputerName = string.IsNullOrEmpty(ComputerName) ? DefaultComputerName : ComputerName,
       SessionId = SessionId
     };
@@ -81,8 +78,7 @@ public class RemoveTerminalSession : WtsCmdlet
   }
 
   /// <inheritdoc/>
-  protected override void EndProcessing()
-  {
+  protected override void EndProcessing() {
     bool wait = WaitForLogoff.IsPresent;
     RunPerSession(
       _sessions,

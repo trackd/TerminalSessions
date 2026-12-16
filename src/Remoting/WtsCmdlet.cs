@@ -10,8 +10,7 @@ namespace TerminalSessions.Cmdlets;
 /// cmdlets call WTS directly. With either, every WTS call runs inside a PowerShell remoting
 /// session on the target.
 /// </summary>
-public abstract class WtsCmdlet : PSCmdlet, IDisposable
-{
+public abstract class WtsCmdlet : PSCmdlet, IDisposable {
   private readonly CancellationTokenSource _stop = new();
   private readonly Dictionary<string, RemoteWtsTarget> _targets = new(StringComparer.OrdinalIgnoreCase);
   private RemoteWtsTarget? _sessionTarget;
@@ -36,8 +35,7 @@ public abstract class WtsCmdlet : PSCmdlet, IDisposable
   protected string DefaultComputerName => RemoteSession?.ComputerName ?? Environment.MachineName;
 
   /// <inheritdoc/>
-  protected override void BeginProcessing()
-  {
+  protected override void BeginProcessing() {
     if (RemoteCredential is not null && RemoteSession is not null)
       ThrowArgument("Supply either -Credential or -Session, not both.", "Credential");
     if (!string.IsNullOrEmpty(RemoteConfigurationName) && RemoteCredential is null)
@@ -50,19 +48,15 @@ public abstract class WtsCmdlet : PSCmdlet, IDisposable
   protected override void StopProcessing() => _stop.Cancel();
 
   /// <summary>Returns the remoting target for a computer, opening a temporary session once per computer.</summary>
-  private protected RemoteWtsTarget GetRemoteTarget(string computerName)
-  {
+  private protected RemoteWtsTarget GetRemoteTarget(string computerName) {
     if (RemoteSession is not null)
       return _sessionTarget ??= RemoteWtsTarget.FromSession(RemoteSession);
 
-    if (!_targets.TryGetValue(computerName, out var target))
-    {
-      try
-      {
+    if (!_targets.TryGetValue(computerName, out var target)) {
+      try {
         target = RemoteWtsTarget.Open(InvokeCommand, computerName, RemoteCredential, RemoteConfigurationName);
       }
-      catch (ActionPreferenceStopException stopped) when (stopped.ErrorRecord?.Exception is not null)
-      {
+      catch (ActionPreferenceStopException stopped) when (stopped.ErrorRecord?.Exception is not null) {
         // Report the remoting failure itself rather than the -ErrorAction Stop wrapper.
         throw stopped.ErrorRecord.Exception;
       }
@@ -88,47 +82,38 @@ public abstract class WtsCmdlet : PSCmdlet, IDisposable
     string operation,
     Hashtable remoteArguments,
     Func<PSObject, object> rehydrate,
-    Action<SessionInfo, object> write)
-  {
-    foreach (var group in sessions.GroupBy(session => session.ComputerName, StringComparer.OrdinalIgnoreCase))
-    {
+    Action<SessionInfo, object> write) {
+    foreach (var group in sessions.GroupBy(session => session.ComputerName, StringComparer.OrdinalIgnoreCase)) {
       SessionInfo[] items = [.. group];
       uint[] sessionIds = [.. items.Select(session => session.SessionId)];
       object[] results;
-      try
-      {
-        if (IsRemote)
-        {
+      try {
+        if (IsRemote) {
           var arguments = (Hashtable)remoteArguments.Clone();
           arguments["SessionId"] = sessionIds;
           var records = GetRemoteTarget(group.Key).Invoke(operation, arguments, RemoteWtsTarget.DefaultTimeoutSeconds, StopToken);
           results = [.. records.Select(record => (object?)RemoteWtsTarget.AsError(record) ?? rehydrate(record))];
         }
-        else
-        {
+        else {
           results = local(group.Key, sessionIds);
         }
       }
-      catch (OperationCanceledException) when (StopToken.IsCancellationRequested)
-      {
+      catch (OperationCanceledException) when (StopToken.IsCancellationRequested) {
         throw new PipelineStoppedException();
       }
-      catch (Exception error) when (error is not PipelineStoppedException)
-      {
+      catch (Exception error) when (error is not PipelineStoppedException) {
         WriteError(new ErrorRecord(error, "TerminalSessionsServer", ErrorCategory.OpenError, group.Key));
         continue;
       }
 
-      if (results.Length != items.Length)
-      {
+      if (results.Length != items.Length) {
         WriteError(new ErrorRecord(
           new InvalidOperationException($"{group.Key} returned {results.Length} results for {items.Length} sessions."),
           "TerminalSessionsResultCount", ErrorCategory.InvalidResult, group.Key));
         continue;
       }
 
-      for (int index = 0; index < items.Length; index++)
-      {
+      for (int index = 0; index < items.Length; index++) {
         if (results[index] is WtsError failure)
           WriteError(new ErrorRecord(failure.ToException(), errorId, ErrorCategory.InvalidOperation, items[index]));
         else
@@ -138,18 +123,15 @@ public abstract class WtsCmdlet : PSCmdlet, IDisposable
   }
 
   /// <summary>Closes the temporary remoting sessions this command opened.</summary>
-  public void Dispose()
-  {
+  public void Dispose() {
     if (_disposed)
       return;
     _disposed = true;
     _stop.Cancel();
 
-    foreach (var target in _targets.Values)
-    {
+    foreach (var target in _targets.Values) {
       target.Dispose();
-      try
-      {
+      try {
         // Also drop the session from this runspace's session list.
         InvokeCommand.InvokeScript(
           false,
@@ -157,8 +139,7 @@ public abstract class WtsCmdlet : PSCmdlet, IDisposable
           null,
           target.OwnedSession);
       }
-      catch (Exception error) when (error is PipelineStoppedException or RuntimeException or InvalidOperationException)
-      {
+      catch (Exception error) when (error is PipelineStoppedException or RuntimeException or InvalidOperationException) {
         // The remote shell is already closed. A stopped pipeline cannot run Remove-PSSession.
       }
     }

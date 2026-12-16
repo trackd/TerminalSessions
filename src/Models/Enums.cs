@@ -2,8 +2,7 @@
 
 namespace TerminalSessions;
 
-public enum WtsConnectState : int
-{
+public enum WtsConnectState : int {
   // https://learn.microsoft.com/en-us/windows/win32/api/wtsapi32/ne-wtsapi32-wts_connectstate_class
   Active,
   Connected,
@@ -16,8 +15,7 @@ public enum WtsConnectState : int
   Down,
   Init
 }
-public static class WtsConnectStateExtensions
-{
+public static class WtsConnectStateExtensions {
   public static bool IsInactive(this WtsConnectState state)
       => state is WtsConnectState.Listen
                 or WtsConnectState.Down
@@ -32,15 +30,13 @@ public static class WtsConnectStateExtensions
                 or WtsConnectState.Idle
                 or WtsConnectState.Reset;
 }
-public enum WTS_TYPE_CLASS : int
-{
+public enum WTS_TYPE_CLASS : int {
   WTSTypeProcessInfoLevel0 = 0,
   WTSTypeProcessInfoLevel1 = 1,
   WTSTypeSessionInfoLevel1 = 2
 }
 
-public enum WTS_INFO_CLASS : int
-{
+public enum WTS_INFO_CLASS : int {
   WTSInitialProgram = 0,
   WTSApplicationName = 1,
   WTSWorkingDirectory = 2,
@@ -74,8 +70,7 @@ public enum WTS_INFO_CLASS : int
 }
 
 [Flags]
-public enum MessageBoxType : uint
-{
+public enum MessageBoxType : uint {
   BUTTON_ABORTRETRYIGNORE = (uint)0x00000002L,
   BUTTON_CANCELTRYCONTINUE = (uint)0x00000006L,
   BUTTON_HELP = (uint)0x00004000L,
@@ -99,8 +94,7 @@ public enum MessageBoxType : uint
   MB_TOPMOST = (uint)0x00040000L,
   MB_SERVICE_NOTIFICATION = (uint)0x00200000L
 }
-public enum MessageBoxResult : int
-{
+public enum MessageBoxResult : int {
   Ok = 1,
   Cancel = 2,
   Abort = 3,

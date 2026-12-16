@@ -4,8 +4,7 @@ using System.Net.Sockets;
 
 namespace TerminalSessions;
 
-public class SessionInfo
-{
+public class SessionInfo {
   public uint SessionId { get; set; }
   public WtsConnectState State { get; set; }
   public string SessionName { get; set; } = string.Empty;
@@ -14,27 +13,25 @@ public class SessionInfo
   public string ComputerName { get; set; } = string.Empty;
   public string? ClientName { get; set; }
 
-  public override string ToString()
-  {
+  public override string ToString() {
     return $"{ComputerName}: {UserName} (SessionId: {SessionId}, SessionName: {SessionName}, State: {State})";
   }
 }
 
-public class SessionInfoExtra : SessionInfo
-{
+public class SessionInfoExtra : SessionInfo {
   public TimeSpan? IdleTime { get; set; }
   public DateTime? LogonTime { get; set; }
 
-  public override string ToString()
-  {
+  public override string ToString() {
     string idleStr = IdleTime.HasValue ? $", IdleTime: {IdleTime.Value:hh\\:mm\\:ss}" : "";
     string logonStr = LogonTime.HasValue ? $", LogonTime: {LogonTime.Value:yyyy-MM-dd HH:mm:ss}" : "";
     return $"{ComputerName}: {UserName} (SessionId: {SessionId}, SessionName: {SessionName}, State: {State}{logonStr}{idleStr})";
   }
 }
 
-public class ClientInfo
-{
+public class ClientInfo {
+  public string ComputerName { get; set; } = string.Empty;
+  public uint SessionId { get; set; }
   public string ClientName { get; set; } = string.Empty;
   public string Domain { get; set; } = string.Empty;
   public string UserName { get; set; } = string.Empty;
@@ -56,8 +53,8 @@ public class ClientInfo
   public string DeviceId { get; set; } = string.Empty;
 }
 
-public class WTSInfo
-{
+public class WTSInfo {
+  public string ComputerName { get; set; } = string.Empty;
   public WtsConnectState State { get; set; }
   public uint SessionId { get; set; }
   public uint IncomingBytes { get; set; }
@@ -76,8 +73,7 @@ public class WTSInfo
   public DateTime? CurrentTime { get; set; }
 }
 
-public class SendMessageResult
-{
+public class SendMessageResult {
   public string ComputerName { get; set; } = string.Empty;
   public uint SessionId { get; set; }
   public string UserName { get; set; } = string.Empty;
@@ -86,18 +82,15 @@ public class SendMessageResult
   public MessageBoxResult? Response { get; set; }
   public string? Error { get; set; }
   public int? NativeErrorCode { get; set; }
-  public override string ToString()
-  {
+  public override string ToString() {
     string resp = Response.HasValue ? Response.Value.ToString() : (Success ? "OK" : "Failed");
     return $"{ComputerName}#{SessionId} {UserName}@{DomainName} => {resp}";
   }
 }
 
 /// <summary>Identifies a session and the result returned by the logoff API.</summary>
-public sealed class RemoveSessionResult
-{
-  internal RemoveSessionResult(SessionInfo session, bool success)
-  {
+public sealed class RemoveSessionResult {
+  internal RemoveSessionResult(SessionInfo session, bool success) {
     ComputerName = session.ComputerName;
     SessionId = session.SessionId;
     UserName = session.UserName;

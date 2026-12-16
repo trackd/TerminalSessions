@@ -390,11 +390,73 @@ Describe 'Session filters and native client addresses' {
         Get-TerminalSession -State Disconnected -OnlineOnly | Should -BeNullOrEmpty
     }
 
-    It 'decodes the UTF-16 IPv4 field and stops at its terminator' {
+    It 'decodes <Family> addresses from the WTS_CLIENT_ADDRESS bytes' -TestCases @(
+        @{ Family = 'InterNetwork'; Expected = '192.0.2.15' }
+        @{ Family = 'InterNetworkV6'; Expected = '2001:db8::15' }
+    ) {
+        param($Family, $Expected)
+
         $helper = [TerminalSessions.WtsNative].Assembly.GetType('TerminalSessions.Native.WtsHelpers', $true)
-        $convert = $helper.GetMethod('ConvertToIPAddress', [System.Reflection.BindingFlags]'Static, NonPublic')
-        $rawAddress = [uint16[]][char[]]"192.0.2.15`0ignored"
-        $address = $convert.Invoke($null, @($rawAddress, [System.Net.Sockets.AddressFamily]::InterNetwork))
-        $address.ToString() | Should -Be '192.0.2.15'
+        $decode = $helper.GetMethod('DecodeClientAddress', [System.Reflection.BindingFlags]'Static, NonPublic')
+        # The address starts two bytes into the 20-byte field.
+        $field = [byte[]]::new(20)
+        $bytes = ([System.Net.IPAddress]::Parse($Expected)).GetAddressBytes()
+        [Array]::Copy($bytes, 0, $field, 2, $bytes.Length)
+        $address = $decode.Invoke($null, @($field, [System.Net.Sockets.AddressFamily]$Family))
+        $address.ToString() | Should -Be $Expected
+    }
+
+    It 'returns no address for other address families' {
+        $helper = [TerminalSessions.WtsNative].Assembly.GetType('TerminalSessions.Native.WtsHelpers', $true)
+        $decode = $helper.GetMethod('DecodeClientAddress', [System.Reflection.BindingFlags]'Static, NonPublic')
+        $decode.Invoke($null, @([byte[]]::new(20), [System.Net.Sockets.AddressFamily]::Pup)) | Should -BeNullOrEmpty
+    }
+
+    It 'converts FILETIME values to local time with the rules for that date' {
+        $helper = [TerminalSessions.WtsNative].Assembly.GetType('TerminalSessions.Native.WtsHelpers', $true)
+        $convert = $helper.GetMethod('ConvertFileTimeToLocal', [System.Reflection.BindingFlags]'Static, NonPublic')
+        $utc = [datetime]::new(2026, 7, 1, 12, 0, 0, [System.DateTimeKind]::Utc)
+        $local = $convert.Invoke($null, @($utc.ToFileTimeUtc()))
+        $local.Kind | Should -Be ([System.DateTimeKind]::Local)
+        $local | Should -Be $utc.ToLocalTime()
+        $convert.Invoke($null, @([long]0)) | Should -BeNullOrEmpty
+    }
+}
+
+Describe 'Format helpers' {
+    It 'colours online and disconnected states and leaves others plain' {
+        [TerminalSessions.SessionFormat]::State('Active') | Should -Match 'Active'
+        [TerminalSessions.SessionFormat]::State('Active') | Should -Not -Be 'Active'
+        [TerminalSessions.SessionFormat]::State('Listen') | Should -Be 'Listen'
+    }
+
+    It 'formats idle time by its largest whole unit' -TestCases @(
+        @{ Idle = [timespan]::new(1, 18, 0, 0); Expected = '1d18h' }
+        @{ Idle = [timespan]::new(0, 16, 49, 7); Expected = '16h49m' }
+        @{ Idle = [timespan]::new(0, 0, 3, 9); Expected = '3m9s' }
+    ) {
+        param($Idle, $Expected)
+
+        $text = [TerminalSessions.SessionFormat]::Idle($Idle) -replace '\e\[[\d;]*m'
+        $text | Should -Be $Expected
+    }
+
+    It 'joins domain and user' {
+        [TerminalSessions.SessionFormat]::User('PERSCORP', 'admjoe') | Should -Be 'PERSCORP\admjoe'
+        [TerminalSessions.SessionFormat]::User('', 'admjoe') | Should -Be 'admjoe'
+    }
+
+    It 'labels client and WTS results with their computer and session' {
+        $session = $localSessions | Select-Object -First 1
+        if (-not $session) {
+            Set-ItResult -Skipped -Because 'No interactive user sessions are available'
+            return
+        }
+
+        $info = $session | Get-TerminalInfo -ErrorAction Stop
+        $info.ComputerName | Should -Be $session.ComputerName
+        $client = Get-TerminalClientInfo -ComputerName $session.ComputerName -SessionId $session.SessionId -ErrorAction Stop
+        $client.ComputerName | Should -Be $session.ComputerName
+        $client.SessionId | Should -Be $session.SessionId
     }
 }

@@ -9,14 +9,12 @@ namespace TerminalSessions;
 /// name so the remote host queries itself.
 /// </summary>
 [EditorBrowsable(EditorBrowsableState.Never)]
-public static class WtsEndpoint
-{
+public static class WtsEndpoint {
   /// <summary>The maximum number of message boxes one call sends at the same time.</summary>
   public const int MaxConcurrentSends = 16;
 
   /// <summary>Enumerates user sessions. A negative state applies no state filter.</summary>
-  public static SessionInfo[] GetSessions(string? computerName, bool simple, bool onlineOnly, int state)
-  {
+  public static SessionInfo[] GetSessions(string? computerName, bool simple, bool onlineOnly, int state) {
     WtsConnectState? filter = state < 0 ? null : (WtsConnectState)state;
     string label = string.IsNullOrEmpty(computerName) ? Environment.MachineName : computerName!;
     return UseServer(computerName, server => simple
@@ -42,20 +40,16 @@ public static class WtsEndpoint
 
   /// <summary>Sends one message box and reports failures in the result.</summary>
   public static SendMessageResult SendMessage(
-    string? computerName, uint sessionId, string title, string body, MessageBoxType style, int timeout, bool wait)
-  {
-    var result = new SendMessageResult
-    {
+    string? computerName, uint sessionId, string title, string body, MessageBoxType style, int timeout, bool wait) {
+    var result = new SendMessageResult {
       ComputerName = string.IsNullOrEmpty(computerName) ? Environment.MachineName : computerName!,
       SessionId = sessionId
     };
-    try
-    {
+    try {
       result.Response = UseServer(computerName, server => WtsNative.SendMessage(server, sessionId, title, body, style, timeout, wait));
       result.Success = true;
     }
-    catch (Win32Exception error)
-    {
+    catch (Win32Exception error) {
       result.Error = error.Message;
       result.NativeErrorCode = error.NativeErrorCode;
     }
@@ -64,8 +58,7 @@ public static class WtsEndpoint
 
   /// <summary>Sends message boxes in parallel and returns the results in input order.</summary>
   public static SendMessageResult[] SendMessages(
-    string? computerName, uint[] sessionIds, string title, string body, MessageBoxType style, int timeout, bool wait)
-  {
+    string? computerName, uint[] sessionIds, string title, string body, MessageBoxType style, int timeout, bool wait) {
     var results = new SendMessageResult[sessionIds.Length];
     var options = new ParallelOptions { MaxDegreeOfParallelism = MaxConcurrentSends };
     Parallel.For(0, sessionIds.Length, options, index =>
@@ -73,36 +66,29 @@ public static class WtsEndpoint
     return results;
   }
 
-  private static T UseServer<T>(string? computerName, Func<IntPtr, T> operation)
-  {
+  private static T UseServer<T>(string? computerName, Func<IntPtr, T> operation) {
     // The remote endpoint passes no name and uses the current server without an RPC handle.
     if (string.IsNullOrEmpty(computerName))
       return operation(WtsNative.WTS_CURRENT_SERVER_HANDLE);
 
     IntPtr server = WtsNative.WTSOpenServerEx(computerName!);
-    try
-    {
+    try {
       return operation(server);
     }
-    finally
-    {
+    finally {
       WtsNative.WTSCloseServer(server);
     }
   }
 
   private static object[] ForEachSession(string? computerName, uint[] sessionIds, Func<IntPtr, uint, object> operation)
-    => UseServer(computerName, server =>
-    {
+    => UseServer(computerName, server => {
       var results = new object[sessionIds.Length];
-      for (int index = 0; index < sessionIds.Length; index++)
-      {
+      for (int index = 0; index < sessionIds.Length; index++) {
         uint sessionId = sessionIds[index];
-        try
-        {
+        try {
           results[index] = operation(server, sessionId);
         }
-        catch (Exception error) when (error is Win32Exception or InvalidOperationException)
-        {
+        catch (Exception error) when (error is Win32Exception or InvalidOperationException) {
           results[index] = WtsError.From(sessionId, error);
         }
       }
@@ -112,8 +98,7 @@ public static class WtsEndpoint
 
 /// <summary>Describes a WTS call that failed for one session.</summary>
 [EditorBrowsable(EditorBrowsableState.Never)]
-public sealed class WtsError
-{
+public sealed class WtsError {
   /// <summary>The session the call targeted.</summary>
   public uint SessionId { get; set; }
   /// <summary>The error message.</summary>
@@ -121,8 +106,7 @@ public sealed class WtsError
   /// <summary>The Win32 error code, or 0 when the failure was not a Win32 error.</summary>
   public int NativeErrorCode { get; set; }
 
-  internal static WtsError From(uint sessionId, Exception error) => new()
-  {
+  internal static WtsError From(uint sessionId, Exception error) => new() {
     SessionId = sessionId,
     Message = error.Message,
     NativeErrorCode = error is Win32Exception win32 ? win32.NativeErrorCode : 0
