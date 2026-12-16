@@ -29,9 +29,13 @@ public class GetTerminalSession : WtsCmdlet {
   [Alias("Details")]
   public SwitchParameter Detailed { get; set; }
 
-  /// <summary>Skips the per-session query for idle and logon times.</summary>
+  /// <summary>Skips per-session lookups for client names, idle times, and logon times.</summary>
   [Parameter]
   public SwitchParameter Simple { get; set; }
+
+  /// <summary>Allows up to four concurrent per-session lookups on direct WTS connections.</summary>
+  [Parameter(ParameterSetName = "ByComputerName")]
+  public SwitchParameter Parallel { get; set; }
 
   /// <summary>
   /// <para type="description">If set, filters out disconnected sessions.</para>
@@ -76,6 +80,12 @@ public class GetTerminalSession : WtsCmdlet {
 
   /// <inheritdoc/>
   protected override void ProcessRecord() {
+    if (Parallel.IsPresent && Credential is not null) {
+      ThrowTerminatingError(new ErrorRecord(
+        new ArgumentException("Parallel requires a direct WTS connection."),
+        "ParallelRequiresDirectWts", ErrorCategory.InvalidArgument, nameof(Parallel)));
+    }
+
     if (Session is not null) {
       WriteSessions(Session.ComputerName);
       return;
@@ -87,12 +97,24 @@ public class GetTerminalSession : WtsCmdlet {
 
   private void WriteSessions(string computerName) {
     try {
-      int state = State.HasValue ? (int)State.Value : -1;
-      IEnumerable<SessionInfo> sessions = IsRemote
-        ? QueryRemoteSessions(computerName, state)
-        : WtsEndpoint.GetSessions(computerName, Simple.IsPresent, OnlineOnly.IsPresent, state);
+      bool verbose = IsVerboseEnabled;
+      if (verbose)
+        WriteVerbose($"Querying {(Simple.IsPresent ? "basic" : "detailed")} sessions on '{computerName}' via {(IsRemote ? "PowerShell remoting" : "direct WTS")}.");
 
-      WriteObject(sessions, true);
+      int state = State.HasValue ? (int)State.Value : -1;
+      bool reportFailures = verbose && !Simple.IsPresent;
+      IEnumerable<object> records = IsRemote
+        ? QueryRemoteSessions(computerName, state, reportFailures)
+        : reportFailures
+          ? WtsEndpoint.GetSessionsWithFailures(computerName, OnlineOnly.IsPresent, state, Parallel.IsPresent)
+          : WtsEndpoint.GetSessions(computerName, Simple.IsPresent, OnlineOnly.IsPresent, state, Parallel.IsPresent);
+
+      foreach (object record in records) {
+        if (record is string failure)
+          WriteVerbose($"'{computerName}': {failure}");
+        else
+          WriteObject(record);
+      }
     }
     catch (OperationCanceledException) when (StopToken.IsCancellationRequested) {
       throw new PipelineStoppedException();
@@ -105,22 +127,26 @@ public class GetTerminalSession : WtsCmdlet {
     }
   }
 
-  private SessionInfo[] QueryRemoteSessions(string computerName, int state) {
+  private IEnumerable<object> QueryRemoteSessions(string computerName, int state, bool reportFailures) {
     var arguments = new Hashtable {
       ["Simple"] = Simple.IsPresent,
       ["OnlineOnly"] = OnlineOnly.IsPresent,
-      ["State"] = state
+      ["State"] = state,
+      ["ReportFailures"] = reportFailures
     };
     var records = GetRemoteTarget(computerName).Invoke("Sessions", arguments, RemoteWtsTarget.DefaultTimeoutSeconds, StopToken);
-    var sessions = new SessionInfo[records.Count];
-    for (int index = 0; index < records.Count; index++) {
+    foreach (PSObject record in records) {
+      if (record.BaseObject is string failure) {
+        yield return failure;
+        continue;
+      }
+
       SessionInfo session = Simple.IsPresent
-        ? RemoteWtsTarget.Rehydrate<SessionInfo>(records[index])
-        : RemoteWtsTarget.Rehydrate<SessionInfoExtra>(records[index]);
+        ? RemoteWtsTarget.Rehydrate<SessionInfo>(record)
+        : RemoteWtsTarget.Rehydrate<SessionInfoExtra>(record);
       // Keep the address the caller supplied so later cmdlets target the same host.
       session.ComputerName = computerName;
-      sessions[index] = session;
+      yield return session;
     }
-    return sessions;
   }
 }

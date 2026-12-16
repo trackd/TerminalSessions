@@ -46,7 +46,14 @@ internal sealed class RemoteWtsTarget : IDisposable {
         $endpoint = $assembly.GetType('TerminalSessions.WtsEndpoint', $true)
     }
     switch ($Operation) {
-        Sessions { $endpoint::GetSessions($null, $Arguments.Simple, $Arguments.OnlineOnly, $Arguments.State) }
+        Sessions {
+          if ($Arguments.ReportFailures) {
+            $endpoint::GetSessionsWithFailures($null, $Arguments.OnlineOnly, $Arguments.State, $false)
+          }
+          else {
+            $endpoint::GetSessions($null, $Arguments.Simple, $Arguments.OnlineOnly, $Arguments.State)
+          }
+        }
         Info { $endpoint::GetInfo($null, [uint32[]]$Arguments.SessionId) }
         Client { $endpoint::GetClientInfo($null, [uint32[]]$Arguments.SessionId) }
         Disconnect { $endpoint::Disconnect($null, [uint32[]]$Arguments.SessionId, $Arguments.Wait) }

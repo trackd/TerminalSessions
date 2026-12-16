@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.ComponentModel;
+using System.Diagnostics;
 using System.Net.Sockets;
 using System.Runtime.InteropServices;
 using System.Threading.Tasks;
@@ -19,7 +20,6 @@ public static class WtsNative {
   /// <summary>Constant representing any session ID.</summary>
   public const uint WTS_ANY_SESSION = 0xFFFFFFFF;
 
-  // Per-session lookups on a remote server are network round trips, so run a few at once.
   private const int MaxConcurrentQueries = 4;
 
   #region Server Connection Management
@@ -63,8 +63,9 @@ public static class WtsNative {
     IntPtr serverHandle, string serverName, bool onlineOnly, WtsConnectState? state)
     => EnumerateSessions<SessionInfoExtra>(serverHandle, serverName, onlineOnly, state);
 
-  private static TSession[] EnumerateSessions<TSession>(
-    IntPtr serverHandle, string serverName, bool onlineOnly, WtsConnectState? state)
+  internal static TSession[] EnumerateSessions<TSession>(
+    IntPtr serverHandle, string serverName, bool onlineOnly, WtsConnectState? state,
+    bool parallel = false, bool includeDetails = true, Action<string>? reportFailure = null)
     where TSession : SessionInfo, new() {
     int level = 1;
     if (!WtsInterop.WTSEnumerateSessionsExW(serverHandle, ref level, 0, out IntPtr rawInfo, out int count))
@@ -108,25 +109,28 @@ public static class WtsNative {
         WtsInterop.WTSFreeMemoryExW((int)WTS_TYPE_CLASS.WTSTypeSessionInfoLevel1, rawInfo, count);
     }
 
-    // The enumeration buffer is freed before the per-session lookups start.
-    if (sessions.Length > 1 && serverHandle != WTS_CURRENT_SERVER_HANDLE) {
+    // The basic cmdlet query only needs the enumeration.
+    if (!includeDetails)
+      return sessions;
+
+    if (parallel && sessions.Length > 1 && serverHandle != WTS_CURRENT_SERVER_HANDLE) {
       var options = new ParallelOptions { MaxDegreeOfParallelism = MaxConcurrentQueries };
-      Parallel.For(0, sessions.Length, options, index => AddSessionDetails(serverHandle, sessions[index]));
+      Parallel.For(0, sessions.Length, options, index => AddSessionDetails(serverHandle, sessions[index], reportFailure));
+      return sessions;
     }
-    else {
-      foreach (var session in sessions)
-        AddSessionDetails(serverHandle, session);
-    }
+
+    foreach (var session in sessions)
+      AddSessionDetails(serverHandle, session, reportFailure);
 
     return sessions;
   }
 
-  private static void AddSessionDetails(IntPtr serverHandle, SessionInfo session) {
+  private static void AddSessionDetails(IntPtr serverHandle, SessionInfo session, Action<string>? reportFailure) {
     if (session is SessionInfoExtra detailed) {
       IntPtr buffer = IntPtr.Zero;
       try {
         // Read only the three times. The session may have ended since enumeration.
-        if (TryQuery(serverHandle, session.SessionId, WTS_INFO_CLASS.WTSSessionInfo, WtsInfo.Size, out buffer)) {
+        if (TryQuery(serverHandle, session.SessionId, WTS_INFO_CLASS.WTSSessionInfo, WtsInfo.Size, out buffer, out _, reportFailure)) {
           long logon = Marshal.ReadInt64(buffer, WtsInfo.LogonTime);
           detailed.LogonTime = WtsHelpers.ConvertFileTimeToLocal(logon);
           detailed.IdleTime = WtsHelpers.GetIdleTime(
@@ -140,7 +144,7 @@ public static class WtsNative {
     }
 
     if (WtsHelpers.ShouldQueryClientName(session.State, session.SessionName))
-      session.ClientName = QuerySessionInfoString(serverHandle, session.SessionId, WTS_INFO_CLASS.WTSClientName);
+      session.ClientName = QuerySessionInfoString(serverHandle, session.SessionId, WTS_INFO_CLASS.WTSClientName, reportFailure);
   }
 
   #endregion
@@ -186,7 +190,7 @@ public static class WtsNative {
     // WTSCLIENTW does not reliably carry the address in a documented binary form.
     IntPtr address = IntPtr.Zero;
     try {
-      if (TryQuery(hServer, sessionId, WTS_INFO_CLASS.WTSClientAddress, ClientAddress.Size, out address)) {
+      if (TryQuery(hServer, sessionId, WTS_INFO_CLASS.WTSClientAddress, ClientAddress.Size, out address, out _, reportFailure: null)) {
         var addressFamily = (AddressFamily)Marshal.ReadInt32(address, ClientAddress.AddressFamily);
         byte[] bytes = new byte[ClientAddress.AddressLength];
         Marshal.Copy(IntPtr.Add(address, ClientAddress.Address), bytes, 0, bytes.Length);
@@ -235,12 +239,21 @@ public static class WtsNative {
 
   /// <summary>Queries a string information class for a session.</summary>
   /// <returns>The string value, or null if the query fails.</returns>
-  public static string? QuerySessionInfoString(IntPtr hServer, uint sessionId, WTS_INFO_CLASS wtsInfoClass) {
-    if (!WtsInterop.WTSQuerySessionInformation(hServer, sessionId, wtsInfoClass, out IntPtr buffer, out uint bytesReturned))
-      return null;
+  public static string? QuerySessionInfoString(IntPtr hServer, uint sessionId, WTS_INFO_CLASS wtsInfoClass)
+    => QuerySessionInfoString(hServer, sessionId, wtsInfoClass, reportFailure: null);
+
+  private static string? QuerySessionInfoString(
+    IntPtr hServer, uint sessionId, WTS_INFO_CLASS infoClass, Action<string>? reportFailure) {
+    bool valid = TryQuery(hServer, sessionId, infoClass, sizeof(char), out IntPtr buffer, out uint bytesReturned, reportFailure);
     try {
-      if (buffer == IntPtr.Zero || bytesReturned < sizeof(char))
+      if (!valid)
         return null;
+
+      if (bytesReturned % sizeof(char) != 0) {
+        reportFailure?.Invoke($"{infoClass} for session {sessionId} returned an invalid UTF-16 buffer ({bytesReturned} bytes).");
+        return null;
+      }
+
       // The buffer includes the terminator. Stop at the first NUL within the returned size.
       return WtsHelpers.ReadFixedString(buffer, 0, checked((int)(bytesReturned / sizeof(char))));
     }
@@ -259,12 +272,26 @@ public static class WtsNative {
     return buffer;
   }
 
-  private static bool TryQuery(IntPtr hServer, uint sessionId, WTS_INFO_CLASS infoClass, int minimumSize, out IntPtr buffer) {
-    if (!WtsInterop.WTSQuerySessionInformation(hServer, sessionId, infoClass, out buffer, out uint bytesReturned)) {
+  private static bool TryQuery(
+    IntPtr hServer, uint sessionId, WTS_INFO_CLASS infoClass, int minimumSize, out IntPtr buffer,
+    out uint bytesReturned, Action<string>? reportFailure) {
+    long started = reportFailure is null ? 0 : Stopwatch.GetTimestamp();
+    if (!WtsInterop.WTSQuerySessionInformation(hServer, sessionId, infoClass, out buffer, out bytesReturned)) {
+      if (reportFailure is not null) {
+        int error = Marshal.GetLastWin32Error();
+        double elapsedMs = (Stopwatch.GetTimestamp() - started) * 1000.0 / Stopwatch.Frequency;
+        reportFailure(FormattableString.Invariant(
+          $"{infoClass} for session {sessionId} failed after {elapsedMs:F3} ms (Win32 {error}: {new Win32Exception(error).Message})."));
+      }
       buffer = IntPtr.Zero;
       return false;
     }
-    return buffer != IntPtr.Zero && bytesReturned >= minimumSize;
+
+    if (buffer != IntPtr.Zero && bytesReturned >= minimumSize)
+      return true;
+
+    reportFailure?.Invoke($"{infoClass} for session {sessionId} returned an invalid buffer (pointer present: {buffer != IntPtr.Zero}, {bytesReturned} bytes, expected at least {minimumSize}).");
+    return false;
   }
 
   private static void Free(IntPtr buffer) {

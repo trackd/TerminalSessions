@@ -11,6 +11,17 @@ namespace TerminalSessions.Cmdlets;
 /// session on the target.
 /// </summary>
 public abstract class WtsCmdlet : PSCmdlet, IDisposable {
+  /// <summary>Whether verbose diagnostics should be collected for this invocation.</summary>
+  protected bool IsVerboseEnabled {
+    get {
+      if (MyInvocation.BoundParameters.TryGetValue("Verbose", out object value))
+        return value is SwitchParameter enabled && enabled.IsPresent;
+
+      return LanguagePrimitives.TryConvertTo(GetVariableValue("VerbosePreference"), out ActionPreference preference) &&
+        preference is not (ActionPreference.SilentlyContinue or ActionPreference.Ignore);
+    }
+  }
+
   private readonly CancellationTokenSource _stop = new();
   private readonly Dictionary<string, RemoteWtsTarget> _targets = new(StringComparer.OrdinalIgnoreCase);
   private RemoteWtsTarget? _sessionTarget;

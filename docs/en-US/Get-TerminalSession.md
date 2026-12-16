@@ -16,7 +16,7 @@ Enumerates sessions on Windows Terminal Services hosts.
 ### ByComputerName (Default)
 
 ```
-Get-TerminalSession [[-ComputerName] <String[]>] [-Detailed] [-Simple] [-OnlineOnly] [-State <WtsConnectState>]
+Get-TerminalSession [[-ComputerName] <String[]>] [-Detailed] [-Simple] [-Parallel] [-OnlineOnly] [-State <WtsConnectState>]
  [-Credential <PSCredential>] [-ConfigurationName <String>] [<CommonParameters>]
 ```
 
@@ -197,9 +197,27 @@ Accept pipeline input: False
 Accept wildcard characters: False
 ```
 
+### -Parallel
+
+Runs up to four per-session lookups concurrently for detailed queries to a remote host over direct WTS. By default, lookups run one at a time. Simple only enumerates sessions.
+
+```yaml
+Type: SwitchParameter
+Parameter Sets: ByComputerName
+Aliases:
+
+Required: False
+Position: Named
+Default value: None
+Accept pipeline input: False
+Accept wildcard characters: False
+```
+
 ### -Simple
 
-Skips the per-session query for idle and logon times. Returns basic SessionInfo objects with client names when available.
+Returns basic SessionInfo objects without looking up client names, idle times, or logon times.
+
+The ClientName property is always null and is omitted from the default table. Use the default detailed query if your script filters or groups sessions by client name.
 
 ```yaml
 Type: SwitchParameter

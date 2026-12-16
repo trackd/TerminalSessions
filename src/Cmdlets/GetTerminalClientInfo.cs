@@ -59,7 +59,8 @@ public class GetTerminalClientInfo : WtsCmdlet {
   protected override void ProcessRecord() {
     if (SessionInfo is not null) {
       if (SessionInfo.State.IsInactive() || TerminalSessions.Native.WtsHelpers.IsConsole(SessionInfo.SessionName)) {
-        WriteVerbose($"Session {SessionInfo.SessionId} on {SessionInfo.ComputerName} has no remote client (State: {SessionInfo.State}, SessionName: {SessionInfo.SessionName}). Skipping.");
+        if (IsVerboseEnabled)
+          WriteVerbose($"Session {SessionInfo.SessionId} on {SessionInfo.ComputerName} has no remote client (State: {SessionInfo.State}, SessionName: {SessionInfo.SessionName}). Skipping.");
         return;
       }
       _sessions.Add(SessionInfo);

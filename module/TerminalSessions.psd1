@@ -48,7 +48,7 @@
         PSData = @{
             Tags = @('RDS', 'WTS', 'TerminalServices', 'Windows','quser','qwinsta')
             # LicenseUri = ''
-            ProjectUri = 'https://github.com/trackd/TerminalSessions'
+            ProjectUri = 'https://x64.se/TerminalSessions/'
             # IconUri = ''
             # ReleaseNotes = ''
             # Prerelease = ''
